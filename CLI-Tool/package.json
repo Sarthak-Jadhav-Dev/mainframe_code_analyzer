@@ -1,5 +1,5 @@
 {
-  "name": "inspectra",
+  "name": "inspectra-mainframe",
   "version": "1.0.0",
   "description": "AI-powered Mainframe Codebase & Assignment Auditor with Hercules MVS TK5, VSAM history, and Telegram integration",
   "license": "MIT",
