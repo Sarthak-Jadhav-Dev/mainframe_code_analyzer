@@ -1,6 +1,286 @@
 [
   {
     "executionType": "ASSIGNMENT",
+    "targetName": "TYCS-E-Sarthak_Jadhav-MFT-Assignment-7.docx",
+    "targetPath": "C:\\Users\\User\\Desktop\\Coding Files\\College Work\\SEM5\\MainFrames\\Assignments\\TYCS-E-Sarthak_Jadhav-MFT-Assignment-7.docx",
+    "scopeOrZId": "12413357",
+    "verdict": "COMPLETED",
+    "grade": "A",
+    "primaryScore": 96,
+    "recordCount": 10,
+    "returnCode": "RC=0000",
+    "status": "PASS",
+    "mode": "HERCULES_TK5",
+    "telemetry": {
+      "jobNames": {
+        "clean": "ATCL8837",
+        "upload": "ATUP8837",
+        "sort": "ATSO8837",
+        "cobol": "ATCO8837",
+        "rexx": "ATRX8837",
+        "integrity": "ATIT8837"
+      },
+      "datasetNames": {
+        "input": "HERC01.AUDIT.INPUT.D8837",
+        "sorted": "HERC01.AUDIT.SORTED.D8837",
+        "cobolOut": "HERC01.AUDIT.COBOL.D8837",
+        "rexxOut": "HERC01.AUDIT.REXX.D8837",
+        "final": "HERC01.AUDIT.FINAL.D8837"
+      },
+      "stages": [
+        {
+          "stage": "[STAGE 0] Upload to MVS",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Assignment records uploaded"
+        },
+        {
+          "stage": "[STAGE 1] JCL SORT (by LANG_NAME)",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Sorted by language name"
+        },
+        {
+          "stage": "[STAGE 2] COBOL Match-Merge",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Language matched against TECHREF"
+        },
+        {
+          "stage": "[STAGE 3] REXX Deduplication",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Duplicate code blocks pruned"
+        },
+        {
+          "stage": "[STAGE 4] Integrity Check",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Record counts verified"
+        }
+      ],
+      "integrityVerified": true,
+      "isFailureTest": false,
+      "durationMs": 66851
+    },
+    "assignmentDetails": {
+      "fileType": "docx",
+      "pageCount": 4,
+      "problemStatement": "implement the PERFORM VARYING statement in COBOL for repetitive processing and learn how to handle errors using file status codes and conditional statements.",
+      "detectedZIds": [
+        "12413357"
+      ],
+      "zIdConsistent": true,
+      "requirementsMet": 5,
+      "requirementsTotal": 5,
+      "totalCodeBlocks": 10,
+      "textBlocks": 4,
+      "ocrBlocks": 6,
+      "overallOptimizationGrade": "A",
+      "suggestions": [
+        "Evaluated 10 block(s) (97 lines across COBOL, JCL, Unknown) using local heuristic rules.",
+        "Ensure explicit AT END / INVALID KEY / ON SIZE ERROR handling and period alignment across all sections."
+      ],
+      "codeBlocks": [
+        {
+          "label": "BLOCK_1",
+          "language": "COBOL",
+          "source": "text",
+          "lines": 1,
+          "hash": "4E634438"
+        },
+        {
+          "label": "BLOCK_2",
+          "language": "COBOL",
+          "source": "text",
+          "lines": 1,
+          "hash": "A436AE18"
+        },
+        {
+          "label": "BLOCK_3",
+          "language": "COBOL",
+          "source": "text",
+          "lines": 1,
+          "hash": "56F00A4F"
+        },
+        {
+          "label": "BLOCK_4",
+          "language": "COBOL",
+          "source": "text",
+          "lines": 1,
+          "hash": "91748059"
+        },
+        {
+          "label": "BLOCK_5",
+          "language": "COBOL",
+          "source": "ocr",
+          "lines": 14,
+          "hash": "F762C748"
+        },
+        {
+          "label": "BLOCK_6",
+          "language": "JCL",
+          "source": "ocr",
+          "lines": 4,
+          "hash": "6181920F"
+        },
+        {
+          "label": "BLOCK_7",
+          "language": "JCL",
+          "source": "ocr",
+          "lines": 4,
+          "hash": "60A3C026"
+        },
+        {
+          "label": "BLOCK_8",
+          "language": "COBOL",
+          "source": "ocr",
+          "lines": 30,
+          "hash": "9E9597E5"
+        },
+        {
+          "label": "BLOCK_9",
+          "language": "COBOL",
+          "source": "ocr",
+          "lines": 25,
+          "hash": "7DD006E9"
+        },
+        {
+          "label": "BLOCK_10",
+          "language": "Unknown",
+          "source": "ocr",
+          "lines": 16,
+          "hash": "DE0F0604"
+        }
+      ]
+    },
+    "reportContent": "\n══════════════════════════════════════════════════════════════════════\n  MAINFRAME ASSIGNMENT AUDITOR — ASSIGNMENT EVALUATION REPORT\n══════════════════════════════════════════════════════════════════════\n  Document       : TYCS-E-Sarthak_Jadhav-MFT-Assignment-7.docx\n  File Type      : DOCX\n  Pages          : 4\n  Code Blocks    : 10\n  Z_IDs Detected : 12413357\n  Audit Time     : 2026-11-27T14:57:14.790Z\n  Duration       : 66.9s\n  AI Evaluator   : Static Heuristic Fallback (AI service error (The operation timed out.); static heuristic analysis applied)\n  Problem Stmt   : implement the PERFORM VARYING statement in COBOL for repetit...\n\n  Execution Notes:\n    * AI service error (The operation timed out.); static heuristic analysis applied\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 1: ASSIGNMENT COMPLETION STATUS                        │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   Verdict             : ✓ COMPLETED                              │\n  │   Problem Match       : 96%                                      │\n  │   Plagiarism Check    : 0%                                       │\n  │   Requirements Met    : 5 / 5                                    │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 2: STUDENT ID / Z_ID CONSISTENCY CHECK                 │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   Identities Detected : 12413357                                 │\n  │   Consistency         : ✓ CONSISTENT                             │\n  │   Details             : All pages reference the same student ... │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 3: CODE OPTIMIZATION ANALYSIS                          │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   Overall Grade       : A                                        │\n  │   Code Blocks Analyzed: 10                                       │\n  │                                                                  │\n  │     [Block 1] COBOL                                              │\n  │       Grade           : B                                        │\n  │       Time Complexity : O(n) - Linear scan                       │\n  │       Space Complexity: O(1) - Fixed storage                     │\n  │       Code Smells     : 1                                        │\n  │       ⚠ Very short or truncated code snippet.                    │\n  │                                                                  │\n  │     [Block 2] COBOL                                              │\n  │       Grade           : B                                        │\n  │       Time Complexity : O(n) - Linear scan                       │\n  │       Space Complexity: O(1) - Fixed storage                     │\n  │       Code Smells     : 1                                        │\n  │       ⚠ Very short or truncated code snippet.                    │\n  │                                                                  │\n  │     [Block 3] COBOL                                              │\n  │       Grade           : B                                        │\n  │       Time Complexity : O(n) - Linear scan                       │\n  │       Space Complexity: O(1) - Fixed storage                     │\n  │       Code Smells     : 1                                        │\n  │       ⚠ Very short or truncated code snippet.                    │\n  │                                                                  │\n  │     [Block 4] COBOL                                              │\n  │       Grade           : B                                        │\n  │       Time Complexity : O(n) - Linear scan                       │\n  │       Space Complexity: O(n) - Dynamic/Table storage             │\n  │       Code Smells     : 1                                        │\n  │       ⚠ Very short or truncated code snippet.                    │\n  │                                                                  │\n  │     [Block 5] COBOL                                              │\n  │       Grade           : B                                        │\n  │       Time Complexity : O(n) - Linear scan                       │\n  │       Space Complexity: O(1) - Fixed storage                     │\n  │       Code Smells     : 1                                        │\n  │       ⚠ Minimal or missing inline documentation comments.        │\n  │                                                                  │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 4: SUGGESTIONS FOR IMPROVEMENT                         │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   1. [✓LOW   ] [Static Audit]                                    │\n  │      Evaluated 10 block(s) (97 lines across COBOL, JCL, Unknown  │\n  │      ) using local heuristic rules.                              │\n  │                                                                  │\n  │   2. [⚠MED   ] [COBOL Best Practice]                             │\n  │      Ensure explicit AT END / INVALID KEY / ON SIZE ERROR handl  │\n  │      ing and period alignment across all sections.               │\n  │                                                                  │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 5: MAINFRAME PIPELINE VERIFICATION (TK5)               │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   [STAGE 0] Upload to MVS         : RC=0000 ✓ PASS               │\n  │   [STAGE 1] JCL SORT (by LANG_NAME): RC=0000 ✓ PASS              │\n  │   [STAGE 2] COBOL Match-Merge     : RC=0000 ✓ PASS               │\n  │   [STAGE 3] REXX Deduplication    : RC=0000 ✓ PASS               │\n  │   [STAGE 4] Integrity Check       : RC=0000 ✓ PASS               │\n  │                                                                  │\n  │   Duplicate Blocks Detected : 0                                  │\n  │   Integrity Verified        : ✓ YES                              │\n  └──────────────────────────────────────────────────────────────────┘\n\n══════════════════════════════════════════════════════════════════════\n  END OF ASSIGNMENT AUDIT REPORT\n══════════════════════════════════════════════════════════════════════\n",
+    "id": "AS-20261127-202714-90503923 ",
+    "timestamp": "2026-11-27T14:57:14.792Z",
+    "julianDate": "26.331",
+    "formattedTime": "20:27:14",
+    "vsamRecord": "AS-20261127-202714-90503923 ASGN26.331  20:27:14RC=0000 A   009600000010PASS    TYCS-E-SARTHAK_JADHAV-MFT-ASSIGNMENT-7.D12413357                                "
+  },
+  {
+    "executionType": "CODEBASE_PROJECT",
+    "targetName": "Ledger",
+    "targetPath": "D:\\Projects_Extended\\Ledger",
+    "scopeOrZId": "Entire Project",
+    "verdict": "AUTHENTIC",
+    "grade": "A+",
+    "primaryScore": 97,
+    "recordCount": 39,
+    "returnCode": "RC=0000",
+    "status": "PASS",
+    "mode": "HERCULES_TK5",
+    "telemetry": {
+      "jobNames": {
+        "clean": "AUCL6244",
+        "upload": "AUUP6244",
+        "sort": "AUSO6244",
+        "cobol": "AUCO6244",
+        "rexx": "AURX6244",
+        "integrity": "AUIT6244",
+        "report": "AURP6244"
+      },
+      "datasetNames": {
+        "input": "HERC01.AUDIT.INPUT.D6244",
+        "sorted": "HERC01.AUDIT.SORTED.D6244",
+        "cobolOut": "HERC01.AUDIT.COBOL.D6244",
+        "rexxOut": "HERC01.AUDIT.REXX.D6244",
+        "final": "HERC01.AUDIT.FINAL.D6244"
+      },
+      "stages": [
+        {
+          "stage": "Upload to MVS",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Uploaded 39 records to HERC01.AUDIT.INPUT.D6244"
+        },
+        {
+          "stage": "JCL SORT",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Sorted by TECH_NAME to HERC01.AUDIT.SORTED.D6244"
+        },
+        {
+          "stage": "COBOL Match-Merge",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Matched against TECHREF to HERC01.AUDIT.COBOL.D6244"
+        },
+        {
+          "stage": "REXX Deduplication",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Pruned duplicate files to HERC01.AUDIT.REXX.D6244"
+        },
+        {
+          "stage": "Integrity Check",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Record count verified and cataloged"
+        }
+      ],
+      "integrityVerified": true,
+      "isFailureTest": false
+    },
+    "codebaseDetails": {
+      "totalFiles": 49,
+      "filesWithImports": 28,
+      "genuineCount": 38,
+      "pseudoCount": 1,
+      "unknownCount": 0,
+      "duplicateCount": 0,
+      "duplicateFiles": [],
+      "technologies": [
+        {
+          "technology": "EXPRESS",
+          "total": 5,
+          "genuine": 5,
+          "pseudo": 0,
+          "unknown": 0
+        },
+        {
+          "technology": "MONGOOSE",
+          "total": 4,
+          "genuine": 4,
+          "pseudo": 0,
+          "unknown": 0
+        },
+        {
+          "technology": "REACT",
+          "total": 16,
+          "genuine": 16,
+          "pseudo": 0,
+          "unknown": 0
+        },
+        {
+          "technology": "NEXTJS",
+          "total": 10,
+          "genuine": 9,
+          "pseudo": 1,
+          "unknown": 0
+        },
+        {
+          "technology": "AXIOS",
+          "total": 4,
+          "genuine": 4,
+          "pseudo": 0,
+          "unknown": 0
+        }
+      ],
+      "subScope": "Entire Project"
+    },
+    "reportContent": "START  JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268  START  A****\r\n****A  START  JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268  START  A****\r\n****A  START  JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268  START  A****\r\n****A  START  JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268  START  A****\r\n\f                                                J E S 2   J O B   L O G\r\n15.51.37 JOB  268  $HASP373 AURP6244 STARTED - INIT  1 - CLASS A - SYS TK5R\r\n15.51.37 JOB  268  IEF403I AURP6244 - STARTED - TIME=15.51.37\r\n15.51.37 JOB  268  IEFACTRT - Stepname  Procstep  Program   Retcode\r\n15.51.37 JOB  268  AURP6244   STEP01              IEBGENER  RC= 0000\r\n15.51.37 JOB  268  IEF404I AURP6244 - ENDED - TIME=15.51.37\r\n15.51.37 JOB  268  $HASP395 AURP6244 ENDED\r\n------ JES2 JOB STATISTICS ------\r\n 27 NOV 26 JOB EXECUTION DATE\r\n         8 CARDS READ\r\n        48 SYSOUT PRINT RECORDS\r\n         0 SYSOUT PUNCH RECORDS\r\n      0.00 MINUTES EXECUTION TIME\r\n\f    1     //AURP6244 JOB (ACCT),'AUDIT-REPORT',                                   JOB  268\r\n          //         CLASS=A,MSGCLASS=A,USER=HERC01,PASSWORD=\r\n    2     //STEP01   EXEC PGM=IEBGENER\r\n    3     //SYSPRINT DD SYSOUT=*\r\n    4     //SYSUT1   DD DSN=HERC01.AUDIT.FINAL.D6244,DISP=SHR\r\n    5     //SYSUT2   DD SYSOUT=*\r\n    6     //SYSIN    DD DUMMY\r\n\fIEF236I ALLOC. FOR AURP6244 STEP01\r\nIEF237I JES2 ALLOCATED TO SYSPRINT\r\nIEF237I 290  ALLOCATED TO SYSUT1\r\nIEF237I 190  ALLOCATED TO SYS00014\r\nIEF237I JES2 ALLOCATED TO SYSUT2\r\nIEF237I DMY  ALLOCATED TO SYSIN\r\nIEF142I AURP6244 STEP01 - STEP WAS EXECUTED - COND CODE 0000\r\nIEF285I   JES2.JOB00268.SO0101                         SYSOUT\r\nIEF285I   HERC01.AUDIT.FINAL.D6244                     KEPT          *--------1\r\nIEF285I   VOL SER NOS= WORK01.\r\nIEF285I   SYS1.UCAT.TSO                                KEPT          *--------0\r\nIEF285I   VOL SER NOS= TSO001.\r\nIEF285I   JES2.JOB00268.SO0102                         SYSOUT\r\nIEF373I STEP /STEP01  / START 26331.1551\r\nIEF374I STEP /STEP01  / STOP  26331.1551 CPU    0MIN 00.03SEC SRB    0MIN 00.00SEC VIRT    40K SYS   200K\r\n************************************************************************************************************************************\r\n*     1. Jobstep of job: AURP6244    Stepname: STEP01      Program name: IEBGENER   Executed on 27.11.26 from 15.51.37 to 15.51.37 *\r\n*         elapsed time  00:00:00,15                      CPU-Identifier:  TK5R           Page-in:      0                           *\r\n*             CPU time  00:00:00,03               Virtual Storage used:     40K         Page-out:      0                           *\r\n*           corr. CPU:  00:00:00,03   CPU time has been corrected by  1 / 1,0  multiplier                                          *\r\n*                                                                                                                                  *\r\n*     I/O Operation                                                                                                                *\r\n*     Number of records read via DD * or DD DATA:      0                                                                           *\r\n*     DMY.......0 290.......1 190.......0 DMY.......0 DMY.......0                                                                  *\r\n*                                                                                                                                  *\r\n*                                          Charge for step (w/o SYSOUT):          0,05                                             *\r\n************************************************************************************************************************************\r\nIEF375I  JOB /AURP6244/ START 26331.1551\r\nIEF376I  JOB /AURP6244/ STOP  26331.1551 CPU    0MIN 00.03SEC SRB    0MIN 00.00SEC\r\n\fDATA SET UTILITY - GENERATE                                                                       PAGE 0001\r\nIEB352I WARNING : OUTPUT RECFM/LRECL/BLKSIZE COPIED FROM INPUT\r\nPROCESSING ENDED AT EOD\r\r\f                  AAAAAAAAAA   UU        UU  RRRRRRRRRRR   PPPPPPPPPPP    6666666666    2222222222         444           444\r\n                AAAAAAAAAAAA  UU        UU  RRRRRRRRRRRR  PPPPPPPPPPPP  666666666666  222222222222       4444          4444\r\n               AA        AA  UU        UU  RR        RR  PP        PP  66        66  22        22      44 44         44 44\r\n              AA        AA  UU        UU  RR        RR  PP        PP  66                      22     44  44        44  44\r\n             AA        AA  UU        UU  RR        RR  PP        PP  66                      22    44   44       44   44\r\n            AAAAAAAAAAAA  UU        UU  RRRRRRRRRRRR  PPPPPPPPPPPP  66666666666            22    44444444444   44444444444\r\n           AAAAAAAAAAAA  UU        UU  RRRRRRRRRRR   PPPPPPPPPPP   666666666666         22     444444444444  444444444444\r\n          AA        AA  UU        UU  RR    RR      PP            66        66       22              44            44\r\n         AA        AA  UU        UU  RR     RR     PP            66        66     22                44            44\r\n        AA        AA  UU        UU  RR      RR    PP            66        66   22                  44            44\r\n       AA        AA  UUUUUUUUUUUU  RR       RR   PP            666666666666  222222222222         44            44\r\n      AA        AA   UUUUUUUUUU   RR        RR  PP             6666666666   222222222222         44            44\r\n                    JJJJJJJJJJ   2222222222    6666666666    8888888888                                AAAAAAAAAA\r\n                    JJJJJJJJJJ  222222222222  666666666666  888888888888                              AAAAAAAAAAAA\r\n                        JJ      22        22  66        66  88        88                              AA        AA\r\n                        JJ                22  66            88        88                              AA        AA\r\n                        JJ                22  66             88      88                               AA        AA\r\n                        JJ               22   66666666666     88888888                                AAAAAAAAAAAA\r\n                        JJ             22     666666666666    88888888                                AAAAAAAAAAAA\r\n                        JJ           22       66        66   88      88                               AA        AA\r\n                  JJ    JJ         22         66        66  88        88                              AA        AA\r\n                  JJ    JJ       22           66        66  88        88                              AA        AA\r\n                  JJJJJJJJ      222222222222  666666666666  888888888888                              AA        AA\r\n                   JJJJJJ       222222222222   6666666666    8888888888                               AA        AA\r\n****A   END   JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268   END   A****\r\n****A   END   JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268   END   A****\r\n****A   END   JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268   END   A****\r\n****A   END   JOB  268  AURP6244  AUDIT-REPORT          ROOM        3.51.37 PM 27 NOV 26  PRINTER1  SYS TK5R  JOB  268   END   A****\r",
+    "id": "CP-20261127-202139-27973156 ",
+    "timestamp": "2026-11-27T14:51:39.534Z",
+    "julianDate": "26.331",
+    "formattedTime": "20:21:39",
+    "vsamRecord": "CP-20261127-202139-27973156 CODE26.331  20:21:39RC=0000 A+  009700000039PASS    LEDGER                                  ENTIRE_PROJECT                          "
+  },
+  {
+    "executionType": "ASSIGNMENT",
     "targetName": "TYCS-E-Sarthak_Jadhav-MFT-Assignment-4(In-Stream-PROC).docx",
     "targetPath": "C:\\Users\\User\\Desktop\\Coding Files\\College Work\\SEM5\\MainFrames\\Assignments\\TYCS-E-Sarthak_Jadhav-MFT-Assignment-4(In-Stream-PROC).docx",
     "scopeOrZId": "12413357",

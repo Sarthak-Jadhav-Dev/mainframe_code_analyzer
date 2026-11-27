@@ -329,7 +329,7 @@ export async function promptUserForAuditScope(repoPath: string): Promise<ScopeSe
             return null;
         }
 
-        const cleaned = (customInput as string).trim().replace(/^["']|["']$/g, "");
+        const cleaned = (typeof customInput === "string" ? customInput : "").trim().replace(/^["']|["']$/g, "");
         return {
             scopeLabel: `Custom (${cleaned})`,
             targetPaths: [cleaned],

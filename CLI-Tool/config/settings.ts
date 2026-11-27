@@ -272,8 +272,12 @@ export function maskSecret(secret: string | undefined): string {
 
 // ─── Validation Helpers ───────────────────────────────────────────────────────
 
+function safeTrim(value: unknown): string {
+    return typeof value === "string" ? value.trim() : "";
+}
+
 function validatePort(value: string | undefined): string | undefined {
-    const num = Number.parseInt((value || "").trim(), 10);
+    const num = Number.parseInt(safeTrim(value), 10);
     if (!Number.isFinite(num) || num < 1 || num > 65535) {
         return "Enter a valid TCP port (1–65535).";
     }
@@ -281,7 +285,7 @@ function validatePort(value: string | undefined): string | undefined {
 }
 
 function validatePositiveInt(value: string | undefined, min: number, max: number): string | undefined {
-    const num = Number.parseInt((value || "").trim(), 10);
+    const num = Number.parseInt(safeTrim(value), 10);
     if (!Number.isFinite(num) || num < min || num > max) {
         return `Enter a number between ${min} and ${max}.`;
     }
@@ -452,38 +456,38 @@ export async function runSetupWizard(force: boolean = false): Promise<InspectraC
         const tokenPrompt = await password({
             message: "Telegram Bot Token (from @BotFather):",
         });
-        if (!isCancel(tokenPrompt) && (tokenPrompt as string).trim()) {
-            botToken = (tokenPrompt as string).trim();
+        if (!isCancel(tokenPrompt) && safeTrim(tokenPrompt)) {
+            botToken = safeTrim(tokenPrompt);
         }
         const ownerPrompt = await text({
             message: "Telegram Owner Chat ID (numeric ID):",
             initialValue: current.telegram.ownerId,
         });
         if (!isCancel(ownerPrompt)) {
-            ownerId = (ownerPrompt as string).trim();
+            ownerId = safeTrim(ownerPrompt) || current.telegram.ownerId;
         }
     }
 
-    const cleanUser = (userInput as string).trim().toUpperCase().slice(0, 8);
+    const cleanUser = (safeTrim(userInput) || current.tk5.user || "HERC01").toUpperCase().slice(0, 8);
     const updated: InspectraConfig = {
         setupCompleted: true,
         openRouterApiKey: resolvedApiKey,
         openRouterManagementKey: current.openRouterManagementKey,
-        defaultModel: (modelInput as string).trim() || "openrouter/free",
-        visionModel: (visionInput as string).trim(),
+        defaultModel: safeTrim(modelInput) || "openrouter/free",
+        visionModel: safeTrim(visionInput),
         tk5: {
             ...current.tk5,
-            host: (tk5HostInput as string).trim(),
-            cardReaderPort: Number.parseInt((cardPortInput as string).trim(), 10),
-            httpPort: Number.parseInt((httpPortInput as string).trim(), 10),
-            tn3270Port: Number.parseInt((tnPortInput as string).trim(), 10),
+            host: safeTrim(tk5HostInput) || current.tk5.host,
+            cardReaderPort: Number.parseInt(safeTrim(cardPortInput), 10) || current.tk5.cardReaderPort,
+            httpPort: Number.parseInt(safeTrim(httpPortInput), 10) || current.tk5.httpPort,
+            tn3270Port: Number.parseInt(safeTrim(tnPortInput), 10) || current.tk5.tn3270Port,
             datasetPrefix: cleanUser,
             user: cleanUser,
-            password: (passInput as string).trim(),
+            password: safeTrim(passInput) || current.tk5.password,
         },
         assignment: {
             ...current.assignment,
-            timeoutSeconds: Number.parseInt((timeoutInput as string).trim(), 10),
+            timeoutSeconds: Number.parseInt(safeTrim(timeoutInput), 10) || current.assignment.timeoutSeconds,
         },
         telegram: {
             botToken,
@@ -577,13 +581,14 @@ export async function runSettingsMode(): Promise<void> {
             });
             if (isCancel(visionIn)) continue;
 
+            const cleanVision = safeTrim(visionIn);
             const updated: InspectraConfig = {
                 ...cfg,
                 setupCompleted: true,
-                openRouterApiKey: (keyIn as string).trim() || cfg.openRouterApiKey,
-                openRouterManagementKey: (mgmtIn as string).trim() || cfg.openRouterManagementKey,
-                defaultModel: (modelIn as string).trim() || "openrouter/free",
-                visionModel: (visionIn as string).trim() === "-" ? "" : (visionIn as string).trim(),
+                openRouterApiKey: safeTrim(keyIn) || cfg.openRouterApiKey,
+                openRouterManagementKey: safeTrim(mgmtIn) || cfg.openRouterManagementKey,
+                defaultModel: safeTrim(modelIn) || "openrouter/free",
+                visionModel: cleanVision === "-" ? "" : cleanVision,
             };
             saveConfig(updated);
             console.log(GREEN(`\n  ${ICONS.check} API & AI model settings saved.\n`));
@@ -591,7 +596,7 @@ export async function runSettingsMode(): Promise<void> {
             const host = await text({
                 message: "Hercules TK5 Host:",
                 initialValue: cfg.tk5.host,
-                validate: (v) => (!(v || "").trim() ? "Host is required." : undefined),
+                validate: (v) => (!safeTrim(v) ? "Host is required." : undefined),
             });
             if (isCancel(host)) continue;
 
@@ -619,14 +624,14 @@ export async function runSettingsMode(): Promise<void> {
             const prefix = await text({
                 message: "Dataset Prefix (default HERC01):",
                 initialValue: cfg.tk5.datasetPrefix,
-                validate: (v) => (!(v || "").trim() ? "Prefix required." : undefined),
+                validate: (v) => (!safeTrim(v) ? "Prefix required." : undefined),
             });
             if (isCancel(prefix)) continue;
 
             const user = await text({
                 message: "MVS User ID (default HERC01):",
                 initialValue: cfg.tk5.user,
-                validate: (v) => (!(v || "").trim() ? "User ID required." : undefined),
+                validate: (v) => (!safeTrim(v) ? "User ID required." : undefined),
             });
             if (isCancel(user)) continue;
 
@@ -659,14 +664,14 @@ export async function runSettingsMode(): Promise<void> {
                 setupCompleted: true,
                 tk5: {
                     ...cfg.tk5,
-                    host: (host as string).trim(),
-                    cardReaderPort: Number.parseInt((cardPort as string).trim(), 10),
-                    httpPort: Number.parseInt((httpPort as string).trim(), 10),
-                    tn3270Port: Number.parseInt((tnPort as string).trim(), 10),
-                    datasetPrefix: (prefix as string).trim().toUpperCase().slice(0, 8),
-                    user: (user as string).trim().toUpperCase().slice(0, 8),
-                    password: (pwd as string).trim(),
-                    pollMaxAttempts: Number.parseInt((pollMax as string).trim(), 10),
+                    host: safeTrim(host) || cfg.tk5.host,
+                    cardReaderPort: Number.parseInt(safeTrim(cardPort), 10) || cfg.tk5.cardReaderPort,
+                    httpPort: Number.parseInt(safeTrim(httpPort), 10) || cfg.tk5.httpPort,
+                    tn3270Port: Number.parseInt(safeTrim(tnPort), 10) || cfg.tk5.tn3270Port,
+                    datasetPrefix: (safeTrim(prefix) || cfg.tk5.datasetPrefix).toUpperCase().slice(0, 8),
+                    user: (safeTrim(user) || cfg.tk5.user).toUpperCase().slice(0, 8),
+                    password: safeTrim(pwd),
+                    pollMaxAttempts: Number.parseInt(safeTrim(pollMax), 10) || cfg.tk5.pollMaxAttempts,
                     mode: mode as InspectraConfig["tk5"]["mode"],
                 },
             };
@@ -692,8 +697,8 @@ export async function runSettingsMode(): Promise<void> {
                 ...cfg,
                 setupCompleted: true,
                 assignment: {
-                    timeoutSeconds: Number.parseInt((timeoutIn as string).trim(), 10),
-                    maxPdfPages: Number.parseInt((pagesIn as string).trim(), 10),
+                    timeoutSeconds: Number.parseInt(safeTrim(timeoutIn), 10) || cfg.assignment.timeoutSeconds,
+                    maxPdfPages: Number.parseInt(safeTrim(pagesIn), 10) || cfg.assignment.maxPdfPages,
                 },
             };
             saveConfig(updated);
@@ -714,8 +719,8 @@ export async function runSettingsMode(): Promise<void> {
                 ...cfg,
                 setupCompleted: true,
                 telegram: {
-                    botToken: (tokenIn as string).trim() || cfg.telegram.botToken,
-                    ownerId: (ownerIn as string).trim(),
+                    botToken: safeTrim(tokenIn) || cfg.telegram.botToken,
+                    ownerId: safeTrim(ownerIn),
                 },
             };
             saveConfig(updated);

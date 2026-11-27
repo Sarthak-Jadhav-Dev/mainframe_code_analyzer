@@ -611,7 +611,7 @@ export async function runMainframeMode(): Promise<void> {
         return;
     }
 
-    const repoPath = path.resolve((repoInput as string).trim() || process.cwd());
+    const repoPath = path.resolve((typeof repoInput === "string" ? repoInput.trim() : "") || process.cwd());
     success(`Repository: ${repoPath}`);
 
     // ── Step 2: Check Hercules connectivity ─────────────────────────────

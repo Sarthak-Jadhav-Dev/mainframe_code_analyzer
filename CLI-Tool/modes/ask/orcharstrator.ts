@@ -148,7 +148,7 @@ export async function runAskMode() {
 
     if (isCancel(dirInput)) return;
 
-    const codebasePath = path.resolve((dirInput as string).trim() || process.cwd());
+    const codebasePath = path.resolve((typeof dirInput === "string" ? dirInput.trim() : "") || process.cwd());
     console.log(chalk.dim(`  Workspace: ${codebasePath}\n`));
 
     const goal = await text({
@@ -156,7 +156,7 @@ export async function runAskMode() {
         placeholder: "Ask a question about this codebase…",
     });
 
-    if (goal === null || isCancel(goal)) return;
+    if (!goal || isCancel(goal) || !(typeof goal === "string" && goal.trim())) return;
 
     const tools = createAskTools(codebasePath);
 
