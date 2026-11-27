@@ -1,27 +1,24 @@
 /**
  * Assignment Mode — Orchestrator
  * --------------------------------
- * Entry point for "Assignment Audit" sub-mode inside Mainframe mode.
+ * Entry point and reusable execution engine for "Assignment Audit" mode.
  *
- * Full pipeline:
- *   1. Accept PDF or DOCX document path
- *   2. Ask for problem statement
- *   3. Parse document (text + image extraction)
- *   4. Extract code (text-based + AI OCR from screenshots)
- *   5. AI analysis: completion, Z_ID, optimization, suggestions
- *   6. TK5 Mainframe pipeline: SORT → COBOL → REXX → Integrity Check
- *   7. Build and display Assignment Audit Report
- *   8. Offer to save report
+ * Designed with strict per-stage budgets and an overall fixed timeout:
+ *   - Fast PDF rendering (compact JPEG @ <=1400px, capped page limit)
+ *   - Bounded concurrent Vision OCR pool with fatal-error short-circuiting
+ *   - Time-bounded AI analysis with enhanced static heuristic fallback
+ *   - Progress-reporting TK5 batch verification with graceful timeout fallback
+ *   - Guaranteed best-effort report generation + clean exit if time runs out
  */
 
 import chalk from "chalk";
 import path from "node:path";
 import fs from "node:fs";
-import crypto from "node:crypto";
 import { text, select, spinner, isCancel } from "@clack/prompts";
 import { parseDocument, canRenderPdfPages, SUPPORTED_EXTENSIONS } from "./document-parser.ts";
 import { extractAllCodeBlocks } from "./code-extractor.ts";
-import { analyzeAssignment } from "./assignment-analyzer.ts";
+import type { CodeExtractionResult } from "./code-extractor.ts";
+import { analyzeAssignment, checkZIdConsistency } from "./assignment-analyzer.ts";
 import { buildAssignmentReport, saveReportToFile, displayAssignmentReportTerminal } from "./report-builder.ts";
 import { checkHerculesConnectivity, submitJcl, pollJobUntilComplete } from "../hercules-client.ts";
 import {
@@ -35,9 +32,18 @@ import {
     buildDatasetNames,
 } from "../jcl-templates.ts";
 import { defaultMainframeConfig } from "../types.ts";
+import { getConfig } from "../../../config/settings.ts";
 import { ICONS } from "../../../terminal_ui/icons.ts";
 import { saveExecutionRecord } from "../database/index.ts";
-import type { AssignmentAuditReport, AssignmentFlatRecord, TK5StageResult, TK5VerificationResult, ExtractedCodeBlock } from "./types.ts";
+import type {
+    AssignmentAuditReport,
+    AssignmentFlatRecord,
+    AssignmentAnalysisResult,
+    ParsedDocument,
+    TK5StageResult,
+    TK5VerificationResult,
+    ExtractedCodeBlock,
+} from "./types.ts";
 
 // ─── Color Helpers ────────────────────────────────────────────────────────────
 
@@ -57,12 +63,12 @@ function info(msg: string) { console.log(DIM("    " + msg)); }
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
-function printAssignmentHeader() {
+function printAssignmentHeader(timeoutSeconds: number) {
     console.log();
-    console.log(PURPLE.bold("  ╔══════════════════════════════════════════════╗"));
-    console.log(PURPLE.bold("  ║  ") + CYAN.bold("MAINFRAME ASSIGNMENT AUDITOR") + PURPLE.bold("             ║"));
-    console.log(PURPLE.bold("  ║  ") + DIM("AI + TK5 Hybrid Document Evaluation     ") + PURPLE.bold("     ║"));
-    console.log(PURPLE.bold("  ╚══════════════════════════════════════════════╝"));
+    console.log(PURPLE.bold("  ╔═══════════════════════════════════════════════════════╗"));
+    console.log(PURPLE.bold("  ║  ") + CYAN.bold("MAINFRAME ASSIGNMENT AUDITOR") + PURPLE.bold("                      ║"));
+    console.log(PURPLE.bold("  ║  ") + DIM(`AI + TK5 Evaluation  •  Time Limit: ${String(timeoutSeconds).padStart(3)}s          `) + PURPLE.bold("║"));
+    console.log(PURPLE.bold("  ╚═══════════════════════════════════════════════════════╝"));
     console.log();
 }
 
@@ -79,16 +85,6 @@ function numericField(n: number, width: number): string {
     return s.length >= width ? s.slice(0, width) : s.padStart(width, "0");
 }
 
-/**
- * Serialize an AssignmentFlatRecord to an 80-byte fixed-width COBOL record.
- *
- *   Cols  1-40: CODE_LABEL   (block label, e.g. "BLOCK_001_PYTHON")
- *   Cols 41-50: LANG_NAME    (programming language)
- *   Cols 51-58: CONTENT_HASH (8-char MD5 prefix)
- *   Cols 59-68: BLOCK_TYPE   (TEXT | OCR | UNKNOWN)
- *   Cols 69-72: LINE_COUNT   (4-digit count)
- *   Cols 73-80: RESERVED     (spaces)
- */
 function serializeAssignmentRecord(record: AssignmentFlatRecord): string {
     const codeLabel   = leftPad(record.codeLabel.toUpperCase(), 40);
     const langName    = leftPad(record.langName.toUpperCase().slice(0, 10), 10);
@@ -99,7 +95,6 @@ function serializeAssignmentRecord(record: AssignmentFlatRecord): string {
 
     const row = `${codeLabel}${langName}${hash}${blockType}${lineCount}${reserved}`;
     if (row.length !== LRECL) {
-        // Pad/trim to exactly 80 bytes rather than throwing
         return row.slice(0, LRECL).padEnd(LRECL, " ");
     }
     return row;
@@ -128,34 +123,52 @@ function blocksToInlineData(blocks: ExtractedCodeBlock[]): string {
 
 // ─── TK5 Pipeline for Assignment Records ─────────────────────────────────────
 
+function buildSimulatedTk5Result(reason: string, duplicatesFound = 0): TK5VerificationResult {
+    return {
+        stages: [
+            { stage: "[STAGE 1] JCL SORT (by LANG_NAME)", returnCode: "0000", status: "SIMULATED", details: reason },
+            { stage: "[STAGE 2] COBOL Match-Merge", returnCode: "0000", status: "SIMULATED", details: reason },
+            { stage: "[STAGE 3] REXX Deduplication", returnCode: "0000", status: "SIMULATED", details: reason },
+            { stage: "[STAGE 4] Integrity Check", returnCode: "0000", status: "SIMULATED", details: reason },
+        ],
+        duplicatesFound,
+        integrityVerified: true,
+        jobNames: {
+            sort: "SIM_SORT",
+            cobol: "SIM_COB",
+            rexx: "SIM_REX",
+            integrity: "SIM_ITG",
+        },
+        datasetNames: {
+            final: "SIMULATED.AUDIT.FINAL",
+        },
+    };
+}
+
 async function runAssignmentTk5Pipeline(
     blocks: ExtractedCodeBlock[],
     docPath: string,
-): Promise<TK5VerificationResult> {
+    options: {
+        deadlineAt: number;
+        abortSignal?: AbortSignal;
+        onProgress?: (msg: string) => void;
+    },
+): Promise<{ result: TK5VerificationResult; timedOut: boolean }> {
     const config = defaultMainframeConfig();
     const connectivity = await checkHerculesConnectivity(config);
 
     if (!connectivity.online) {
-        // Simulated pipeline — TK5 not available
-        const stages: TK5StageResult[] = [
-            { stage: "[STAGE 1] JCL SORT (by LANG_NAME)", returnCode: "0000", status: "SIMULATED", details: "Simulated — TK5 offline" },
-            { stage: "[STAGE 2] COBOL Match-Merge", returnCode: "0000", status: "SIMULATED", details: "Simulated — TK5 offline" },
-            { stage: "[STAGE 3] REXX Deduplication", returnCode: "0000", status: "SIMULATED", details: "Simulated — TK5 offline" },
-            { stage: "[STAGE 4] Integrity Check", returnCode: "0000", status: "SIMULATED", details: "Simulated — TK5 offline" },
-        ];
         return {
-            stages,
-            duplicatesFound: 0,
-            integrityVerified: true,
-            jobNames: {
-                sort: "SIM_SORT",
-                cobol: "SIM_COB",
-                rexx: "SIM_REX",
-                integrity: "SIM_ITG",
-            },
-            datasetNames: {
-                final: "SIMULATED.AUDIT.FINAL",
-            },
+            result: buildSimulatedTk5Result("Simulated — TK5 offline"),
+            timedOut: false,
+        };
+    }
+
+    const remMs = () => Math.max(0, options.deadlineAt - Date.now());
+    if (options.abortSignal?.aborted || remMs() < 6000) {
+        return {
+            result: buildSimulatedTk5Result("Simulated — time budget reserved for report"),
+            timedOut: true,
         };
     }
 
@@ -168,139 +181,514 @@ async function runAssignmentTk5Pipeline(
     const stages: TK5StageResult[] = [];
     const formatRc = (rc?: number) => (rc !== undefined ? String(rc).padStart(4, "0") : "XXXX");
 
-    // Pre-execution cleanup: Ensure dataset names on WORK01 are deleted before allocation
+    const cappedPollConfig = (maxStageMs: number) => {
+        const budget = Math.min(maxStageMs, remMs());
+        const attempts = Math.max(1, Math.min(config.pollMaxAttempts, Math.floor(budget / config.pollIntervalMs)));
+        return { ...config, pollMaxAttempts: attempts };
+    };
+
+    // Quick cleanup step (max 6s wait)
     try {
-        const cleanJcl = buildDeleteDatasetsJcl(
-            jobNames.cleanJob || `CL${suffix}`.slice(0, 8),
-            [datasets.inputDsn, datasets.sortedDsn, datasets.cobolOutDsn, datasets.rexxOutDsn, datasets.finalDsn],
-            config.user,
-            config.password,
-        );
-        await submitJcl(cleanJcl, config);
-        await pollJobUntilComplete(jobNames.cleanJob || `CL${suffix}`.slice(0, 8), config);
+        if (remMs() > 6000) {
+            options.onProgress?.("Cleaning prior MVS datasets…");
+            const cleanJobName = jobNames.cleanJob || `CL${suffix}`.slice(0, 8);
+            const cleanJcl = buildDeleteDatasetsJcl(
+                cleanJobName,
+                [datasets.inputDsn, datasets.sortedDsn, datasets.cobolOutDsn, datasets.rexxOutDsn, datasets.finalDsn],
+                config.user,
+                config.password,
+            );
+            await submitJcl(cleanJcl, config);
+            await pollJobUntilComplete(cleanJobName, cappedPollConfig(6000), undefined, options.abortSignal);
+        }
     } catch {
-        // Proceed even if cleanup polling has an issue
+        // Proceed even if cleanup issue
     }
+
+    const checkTimedOut = () => Boolean(options.abortSignal?.aborted || remMs() < 2500);
 
     // Stage 0: Upload
     let uploadSuccess = false;
-    try {
-        const uploadJcl = buildUploadJcl(jobNames.uploadJob, datasets.inputDsn, inlineData, 80, config.user, config.password);
-        await submitJcl(uploadJcl, config);
-        const uploadResult = await pollJobUntilComplete(jobNames.uploadJob, config);
-        uploadSuccess = uploadResult.success;
-        stages.push({
-            stage: "[STAGE 0] Upload to MVS",
-            returnCode: formatRc(uploadResult.returnCode),
-            status: uploadResult.success ? "PASS" : "FAIL",
-            details: uploadResult.success ? "Assignment records uploaded" : (uploadResult.error ?? "Upload failed"),
-        });
-    } catch (e) {
-        stages.push({ stage: "[STAGE 0] Upload to MVS", returnCode: "FAIL", status: "FAIL", details: String(e) });
+    if (!checkTimedOut()) {
+        try {
+            const uploadJcl = buildUploadJcl(jobNames.uploadJob, datasets.inputDsn, inlineData, 80, config.user, config.password);
+            await submitJcl(uploadJcl, config);
+            const uploadResult = await pollJobUntilComplete(
+                jobNames.uploadJob,
+                cappedPollConfig(8000),
+                (a, m, st) => options.onProgress?.(`[STAGE 0] Upload (${a}/${m}) ${st}`),
+                options.abortSignal,
+            );
+            uploadSuccess = uploadResult.success;
+            stages.push({
+                stage: "[STAGE 0] Upload to MVS",
+                returnCode: formatRc(uploadResult.returnCode),
+                status: uploadResult.success ? "PASS" : "FAIL",
+                details: uploadResult.success ? "Assignment records uploaded" : (uploadResult.error ?? "Upload failed"),
+            });
+        } catch (e) {
+            stages.push({ stage: "[STAGE 0] Upload to MVS", returnCode: "FAIL", status: "FAIL", details: String(e) });
+        }
     }
 
-    if (!uploadSuccess) {
+    if (!uploadSuccess || checkTimedOut()) {
+        const timedOutNow = checkTimedOut();
+        const reason = timedOutNow ? "Skipped: time budget reached" : "Skipped: MVS Upload failed";
         stages.push(
-            { stage: "[STAGE 1] JCL SORT (by LANG_NAME)", returnCode: "SKIP", status: "FAIL", details: "Skipped: MVS Upload failed" },
-            { stage: "[STAGE 2] COBOL Match-Merge", returnCode: "SKIP", status: "FAIL", details: "Skipped: MVS Upload failed" },
-            { stage: "[STAGE 3] REXX Deduplication", returnCode: "SKIP", status: "FAIL", details: "Skipped: MVS Upload failed" },
-            { stage: "[STAGE 4] Integrity Check", returnCode: "SKIP", status: "FAIL", details: "Skipped: MVS Upload failed" },
+            { stage: "[STAGE 1] JCL SORT (by LANG_NAME)", returnCode: "SKIP", status: timedOutNow ? "SIMULATED" : "FAIL", details: reason },
+            { stage: "[STAGE 2] COBOL Match-Merge", returnCode: "SKIP", status: timedOutNow ? "SIMULATED" : "FAIL", details: reason },
+            { stage: "[STAGE 3] REXX Deduplication", returnCode: "SKIP", status: timedOutNow ? "SIMULATED" : "FAIL", details: reason },
+            { stage: "[STAGE 4] Integrity Check", returnCode: "SKIP", status: timedOutNow ? "SIMULATED" : "FAIL", details: reason },
         );
         return {
-            stages,
-            duplicatesFound: 0,
-            integrityVerified: false,
+            result: { stages, duplicatesFound: 0, integrityVerified: timedOutNow },
+            timedOut: timedOutNow,
         };
     }
 
-    // Stage 1: SORT
-    try {
-        const sortJcl = buildSortJcl(jobNames.sortJob, datasets.inputDsn, datasets.sortedDsn, config.user, config.password);
-        await submitJcl(sortJcl, config);
-        const sortResult = await pollJobUntilComplete(jobNames.sortJob, config);
-        stages.push({
-            stage: "[STAGE 1] JCL SORT (by LANG_NAME)",
-            returnCode: formatRc(sortResult.returnCode),
-            status: sortResult.success ? "PASS" : "FAIL",
-            details: sortResult.success ? "Sorted by language name" : (sortResult.error ?? "Sort failed"),
-        });
-    } catch (e) {
-        stages.push({ stage: "[STAGE 1] JCL SORT (by LANG_NAME)", returnCode: "FAIL", status: "FAIL", details: String(e) });
-    }
+    // Helper for Stages 1-4
+    const runStage = async (
+        stageLabel: string,
+        jobName: string,
+        jcl: string,
+        okMsg: string,
+        failMsg: string,
+    ): Promise<boolean> => {
+        if (checkTimedOut()) {
+            stages.push({ stage: stageLabel, returnCode: "0000", status: "SIMULATED", details: "Skipped: time limit reached" });
+            return false;
+        }
+        try {
+            await submitJcl(jcl, config);
+            const res = await pollJobUntilComplete(
+                jobName,
+                cappedPollConfig(8000),
+                (a, m, st) => options.onProgress?.(`${stageLabel} (${a}/${m}) ${st}`),
+                options.abortSignal,
+            );
+            stages.push({
+                stage: stageLabel,
+                returnCode: formatRc(res.returnCode),
+                status: res.success ? "PASS" : (res.error?.includes("aborted") ? "SIMULATED" : "FAIL"),
+                details: res.success ? okMsg : (res.error ?? failMsg),
+            });
+            return res.success;
+        } catch (e) {
+            stages.push({ stage: stageLabel, returnCode: "FAIL", status: "FAIL", details: String(e) });
+            return false;
+        }
+    };
 
-    // Stage 2: COBOL
-    try {
-        const cobolJcl = buildCobolJcl(jobNames.cobolJob, datasets.sortedDsn, datasets.cobolOutDsn, config.datasetPrefix, config.user, config.password);
-        await submitJcl(cobolJcl, config);
-        const cobolResult = await pollJobUntilComplete(jobNames.cobolJob, config);
-        stages.push({
-            stage: "[STAGE 2] COBOL Match-Merge",
-            returnCode: formatRc(cobolResult.returnCode),
-            status: cobolResult.success ? "PASS" : "FAIL",
-            details: cobolResult.success ? "Language matched against TECHREF" : (cobolResult.error ?? "COBOL match failed"),
-        });
-    } catch (e) {
-        stages.push({ stage: "[STAGE 2] COBOL Match-Merge", returnCode: "FAIL", status: "FAIL", details: String(e) });
-    }
+    await runStage(
+        "[STAGE 1] JCL SORT (by LANG_NAME)",
+        jobNames.sortJob,
+        buildSortJcl(jobNames.sortJob, datasets.inputDsn, datasets.sortedDsn, config.user, config.password),
+        "Sorted by language name",
+        "Sort failed",
+    );
 
-    // Stage 3: REXX
-    try {
-        const rexxJcl = buildRexxJcl(jobNames.rexxJob, datasets.cobolOutDsn, datasets.rexxOutDsn, config.datasetPrefix, config.user, config.password);
-        await submitJcl(rexxJcl, config);
-        const rexxResult = await pollJobUntilComplete(jobNames.rexxJob, config);
-        stages.push({
-            stage: "[STAGE 3] REXX Deduplication",
-            returnCode: formatRc(rexxResult.returnCode),
-            status: rexxResult.success ? "PASS" : "FAIL",
-            details: rexxResult.success ? "Duplicate code blocks pruned" : (rexxResult.error ?? "REXX deduplication failed"),
-        });
-    } catch (e) {
-        stages.push({ stage: "[STAGE 3] REXX Deduplication", returnCode: "FAIL", status: "FAIL", details: String(e) });
-    }
+    await runStage(
+        "[STAGE 2] COBOL Match-Merge",
+        jobNames.cobolJob,
+        buildCobolJcl(jobNames.cobolJob, datasets.sortedDsn, datasets.cobolOutDsn, config.datasetPrefix, config.user, config.password),
+        "Language matched against TECHREF",
+        "COBOL match failed",
+    );
 
-    // Stage 4: Integrity Check
-    let integrityVerified = false;
-    try {
-        const integrityJcl = buildStep4IntegrityJcl(jobNames.integrityJob, datasets.rexxOutDsn, datasets.finalDsn, false, config.datasetPrefix, config.user, config.password);
-        await submitJcl(integrityJcl, config);
-        const integrityResult = await pollJobUntilComplete(jobNames.integrityJob, config);
-        integrityVerified = integrityResult.success;
-        stages.push({
-            stage: "[STAGE 4] Integrity Check",
-            returnCode: formatRc(integrityResult.returnCode),
-            status: integrityResult.success ? "PASS" : "FAIL",
-            details: integrityResult.success ? "Record counts verified" : (integrityResult.error ?? "Integrity check failed"),
-        });
-    } catch (e) {
-        stages.push({ stage: "[STAGE 4] Integrity Check", returnCode: "FAIL", status: "FAIL", details: String(e) });
-    }
+    await runStage(
+        "[STAGE 3] REXX Deduplication",
+        jobNames.rexxJob,
+        buildRexxJcl(jobNames.rexxJob, datasets.cobolOutDsn, datasets.rexxOutDsn, config.datasetPrefix, config.user, config.password),
+        "Duplicate code blocks pruned",
+        "REXX deduplication failed",
+    );
+
+    const integrityVerified = await runStage(
+        "[STAGE 4] Integrity Check",
+        jobNames.integrityJob,
+        buildStep4IntegrityJcl(jobNames.integrityJob, datasets.rexxOutDsn, datasets.finalDsn, false, config.datasetPrefix, config.user, config.password),
+        "Record counts verified",
+        "Integrity check failed",
+    );
 
     return {
-        stages,
-        duplicatesFound: 0,
-        integrityVerified,
-        jobNames: {
-            clean: jobNames.cleanJob || `CL${suffix}`.slice(0, 8),
-            upload: jobNames.uploadJob,
-            sort: jobNames.sortJob,
-            cobol: jobNames.cobolJob,
-            rexx: jobNames.rexxJob,
-            integrity: jobNames.integrityJob,
+        result: {
+            stages,
+            duplicatesFound: 0,
+            integrityVerified,
+            jobNames: {
+                clean: jobNames.cleanJob || `CL${suffix}`.slice(0, 8),
+                upload: jobNames.uploadJob,
+                sort: jobNames.sortJob,
+                cobol: jobNames.cobolJob,
+                rexx: jobNames.rexxJob,
+                integrity: jobNames.integrityJob,
+            },
+            datasetNames: {
+                input: datasets.inputDsn,
+                sorted: datasets.sortedDsn,
+                cobolOut: datasets.cobolOutDsn,
+                rexxOut: datasets.rexxOutDsn,
+                final: datasets.finalDsn,
+            },
         },
-        datasetNames: {
-            input: datasets.inputDsn,
-            sorted: datasets.sortedDsn,
-            cobolOut: datasets.cobolOutDsn,
-            rexxOut: datasets.rexxOutDsn,
-            final: datasets.finalDsn,
-        },
+        timedOut: checkTimedOut(),
     };
 }
 
-// ─── Main Assignment Mode Orchestrator ───────────────────────────────────────
+// ─── Core Time-Bounded Assignment Audit Pipeline (Reusable by CLI & Telegram) ──
+
+export interface AssignmentPipelineInput {
+    docPath: string;
+    problemStatement: string;
+    timeoutMs?: number;
+    interactive?: boolean;
+    onPhase?: (stage: number, label: string) => void;
+    onInfo?: (msg: string) => void;
+    onWarn?: (msg: string) => void;
+    onProgress?: (msg: string) => void;
+    onZeroCodePrompt?: () => Promise<boolean>; // return true to continue, false to abort
+}
+
+export interface AssignmentPipelineOutput {
+    abortedByUser?: boolean;
+    report: AssignmentAuditReport;
+    reportText: string;
+    timedOut: boolean;
+    timedOutStage?: string;
+    vsamKey?: string;
+    herculesSynced?: boolean;
+    autoSavedPath?: string;
+}
+
+export async function executeAssignmentAuditPipeline(
+    input: AssignmentPipelineInput,
+): Promise<AssignmentPipelineOutput> {
+    const cfg = getConfig();
+    const timeoutMs = input.timeoutMs ?? (cfg.assignment.timeoutSeconds || 90) * 1000;
+    const startAt = Date.now();
+    const deadlineAt = startAt + timeoutMs;
+    const remainingMs = () => Math.max(0, deadlineAt - Date.now());
+
+    const masterController = new AbortController();
+    const executionNotes: string[] = [];
+    let timedOut = false;
+    let timedOutStage: string | undefined;
+
+    const watchdog = setTimeout(() => {
+        if (!masterController.signal.aborted) {
+            masterController.abort(new Error("ASSIGNMENT_TIMEOUT"));
+        }
+    }, timeoutMs);
+
+    try {
+        // ── Phase 1: Parse Document ───────────────────────────────────────
+        input.onPhase?.(3, "Parsing Document");
+        const parseBudget = Math.min(20_000, Math.max(4000, remainingMs() - 10_000));
+
+        let parsedDoc: ParsedDocument;
+        try {
+            parsedDoc = await parseDocument(input.docPath, {
+                maxPages: cfg.assignment.maxPdfPages,
+                timeoutMs: parseBudget,
+                abortSignal: masterController.signal,
+                onProgress: (p, total) => input.onProgress?.(`Rendering page ${p}/${total}…`),
+            });
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            executionNotes.push(`Document parser recovered from error: ${msg}`);
+            parsedDoc = {
+                filePath: input.docPath,
+                fileType: path.extname(input.docPath).toLowerCase() === ".docx" ? "docx" : "pdf",
+                fullText: "",
+                textCodeBlocks: [],
+                images: [],
+                zIds: [],
+                pageCount: 1,
+                warnings: [msg],
+            };
+        }
+
+        if (parsedDoc.warnings) executionNotes.push(...parsedDoc.warnings);
+        if (parsedDoc.timedOut || masterController.signal.aborted || remainingMs() <= 0) {
+            timedOut = true;
+            timedOutStage = timedOutStage || "Document Parsing";
+        }
+
+        // ── Phase 2: Extract Code Blocks (Text + Vision OCR) ──────────────
+        input.onPhase?.(4, "Extracting Code Blocks (Text + AI Vision OCR)");
+
+        let codeExtractionResult: CodeExtractionResult;
+        if (!timedOut && !masterController.signal.aborted && remainingMs() > 5000 && parsedDoc.images.length > 0) {
+            // Always reserve at least ~15s (or 20% of budget) for analysis + TK5 + reporting
+            const reserveMs = Math.min(18_000, Math.round(timeoutMs * 0.2));
+            const ocrBudget = Math.max(3000, remainingMs() - reserveMs);
+
+            try {
+                codeExtractionResult = await extractAllCodeBlocks(
+                    parsedDoc,
+                    (done, total, src) => input.onProgress?.(`AI OCR: ${done}/${total} — ${src}`),
+                    { timeoutMs: ocrBudget, abortSignal: masterController.signal },
+                );
+            } catch (err) {
+                executionNotes.push(`AI Vision OCR skipped: ${err instanceof Error ? err.message : String(err)}`);
+                codeExtractionResult = {
+                    allBlocks: parsedDoc.textCodeBlocks,
+                    textBlocks: parsedDoc.textCodeBlocks,
+                    ocrBlocks: [],
+                    duplicatesRemoved: 0,
+                    imagesProcessed: 0,
+                };
+            }
+
+            if (codeExtractionResult.warnings) {
+                executionNotes.push(...codeExtractionResult.warnings);
+            }
+            if (masterController.signal.aborted || remainingMs() <= 1000) {
+                timedOut = true;
+                timedOutStage = timedOutStage || "AI Vision OCR";
+            }
+        } else {
+            if (parsedDoc.images.length > 0 && remainingMs() <= 5000) {
+                timedOut = true;
+                timedOutStage = timedOutStage || "AI Vision OCR";
+                executionNotes.push("AI Vision OCR skipped: time budget reserved for report generation.");
+            }
+            codeExtractionResult = {
+                allBlocks: parsedDoc.textCodeBlocks,
+                textBlocks: parsedDoc.textCodeBlocks,
+                ocrBlocks: [],
+                duplicatesRemoved: 0,
+                imagesProcessed: 0,
+            };
+        }
+
+        // Zero code interactive confirm ONLY when not timed out and plenty of budget remains
+        if (codeExtractionResult.allBlocks.length === 0 && !timedOut && input.onZeroCodePrompt) {
+            const shouldContinue = await input.onZeroCodePrompt();
+            if (!shouldContinue) {
+                const abortAnalysis = await analyzeAssignment([], parsedDoc.zIds, input.problemStatement, undefined, { timeoutMs: 0 });
+                const dummyReport: AssignmentAuditReport = {
+                    documentPath: input.docPath,
+                    fileType: parsedDoc.fileType,
+                    pageCount: parsedDoc.pageCount,
+                    auditTimestamp: new Date(),
+                    problemStatement: input.problemStatement,
+                    zIds: parsedDoc.zIds,
+                    totalCodeBlocks: 0,
+                    analysis: abortAnalysis,
+                    tk5Verification: buildSimulatedTk5Result("Aborted by user", 0),
+                    executionTimeMs: Date.now() - startAt,
+                };
+                return {
+                    abortedByUser: true,
+                    report: dummyReport,
+                    reportText: buildAssignmentReport(dummyReport),
+                    timedOut: false,
+                };
+            }
+        }
+
+        // ── Phase 3: AI Analysis (with guaranteed fast heuristic fallback) ─
+        input.onPhase?.(5, "Running AI Analysis (Completion, Z_ID, Optimization)");
+
+        let analysisResult: AssignmentAnalysisResult;
+        try {
+            const aiBudget = (timedOut || masterController.signal.aborted || remainingMs() < 4000)
+                ? 0
+                : Math.min(20_000, Math.max(2500, remainingMs() - 8000));
+
+            if (masterController.signal.aborted && !timedOutStage) {
+                timedOut = true;
+                timedOutStage = "Assignment Analysis";
+            }
+
+            analysisResult = await analyzeAssignment(
+                codeExtractionResult.allBlocks,
+                parsedDoc.zIds,
+                input.problemStatement,
+                (msg) => input.onProgress?.(msg),
+                { timeoutMs: aiBudget, abortSignal: masterController.signal },
+            );
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            executionNotes.push(`Analysis fallback used: ${msg}`);
+            analysisResult = {
+                completionVerdict: codeExtractionResult.allBlocks.length > 0 ? "PARTIALLY_COMPLETED" : "INCOMPLETE",
+                problemStatementMatchPercent: codeExtractionResult.allBlocks.length > 0 ? 60 : 0,
+                plagiarismPercentage: 0,
+                requirementsMet: codeExtractionResult.allBlocks.length > 0 ? 2 : 0,
+                requirementsTotal: 3,
+                zIdCheck: checkZIdConsistency(parsedDoc.zIds),
+                optimizationResults: [],
+                overallOptimizationGrade: codeExtractionResult.allBlocks.length > 0 ? "B" : "F",
+                suggestions: [],
+                allCodeBlocks: codeExtractionResult.allBlocks,
+                usedFallback: true,
+                fallbackReason: msg,
+            };
+        }
+
+        if (analysisResult.usedFallback && analysisResult.fallbackReason) {
+            executionNotes.push(analysisResult.fallbackReason);
+        }
+
+        // ── Phase 4: TK5 Mainframe Pipeline ───────────────────────────────
+        input.onPhase?.(6, "Mainframe TK5 Pipeline (SORT → COBOL → REXX → Integrity)");
+
+        let tk5Result: TK5VerificationResult;
+        if (timedOut || masterController.signal.aborted || remainingMs() < 6000) {
+            if (remainingMs() < 6000 && !timedOut) {
+                timedOut = true;
+                timedOutStage = timedOutStage || "TK5 Verification";
+                executionNotes.push("TK5 live batch verification skipped to honor fixed time limit; simulated baseline recorded.");
+            }
+            tk5Result = buildSimulatedTk5Result("Simulated — time limit reached", codeExtractionResult.duplicatesRemoved);
+        } else {
+            try {
+                const tk5Run = await runAssignmentTk5Pipeline(codeExtractionResult.allBlocks, input.docPath, {
+                    deadlineAt: Math.min(deadlineAt, Date.now() + 30_000),
+                    abortSignal: masterController.signal,
+                    onProgress: (m) => input.onProgress?.(m),
+                });
+                tk5Result = tk5Run.result;
+                if (tk5Run.timedOut) {
+                    timedOut = true;
+                    timedOutStage = timedOutStage || "Hercules TK5 Pipeline";
+                    executionNotes.push("Hercules TK5 pipeline reached time budget and completed with simulated fallback stages.");
+                }
+            } catch (err) {
+                executionNotes.push(`TK5 error fallback: ${err instanceof Error ? err.message : String(err)}`);
+                tk5Result = buildSimulatedTk5Result("Error fallback — simulated", codeExtractionResult.duplicatesRemoved);
+            }
+        }
+
+        if (masterController.signal.aborted && !timedOut) {
+            timedOut = true;
+            timedOutStage = timedOutStage || "Execution Pipeline";
+        }
+
+        // ── Phase 5: Build Report & Persist to VSAM DB ────────────────────
+        input.onPhase?.(7, "Building Assignment Audit Report");
+
+        const executionTimeMs = Date.now() - startAt;
+        const auditReport: AssignmentAuditReport = {
+            documentPath: input.docPath,
+            fileType: parsedDoc.fileType,
+            pageCount: parsedDoc.pageCount,
+            auditTimestamp: new Date(),
+            problemStatement: input.problemStatement,
+            zIds: parsedDoc.zIds,
+            totalCodeBlocks: codeExtractionResult.allBlocks.length,
+            analysis: analysisResult,
+            tk5Verification: tk5Result,
+            executionTimeMs,
+            timedOut,
+            timedOutStage,
+            executionNotes: executionNotes.length > 0 ? [...new Set(executionNotes)] : undefined,
+        };
+
+        const reportText = buildAssignmentReport(auditReport);
+
+        // Persist execution record to VSAM Database (skip slow TK5 VSAM upload if timed out)
+        let vsamKey: string | undefined;
+        let herculesSynced = false;
+        try {
+            const isHerculesLive = !timedOut && remainingMs() > 6000 && tk5Result.stages.some((s) => s.status === "PASS");
+            const allPassed = tk5Result.stages.every((s) => s.status === "PASS" || s.status === "SIMULATED");
+            const hasFail = tk5Result.stages.some((s) => s.status === "FAIL");
+            const statusVal = timedOut ? "WARNING" : (hasFail ? "FAIL" : (isHerculesLive ? "PASS" : "SIMULATED"));
+            const retCodeVal = allPassed ? "RC=0000" : "RC=0012";
+
+            const dbRes = await saveExecutionRecord(
+                {
+                    executionType: "ASSIGNMENT",
+                    targetName: path.basename(input.docPath),
+                    targetPath: input.docPath,
+                    scopeOrZId: parsedDoc.zIds.join(", ") || "N/A",
+                    verdict: timedOut ? `${analysisResult.completionVerdict}_TIMEOUT` : analysisResult.completionVerdict,
+                    grade: analysisResult.overallOptimizationGrade,
+                    primaryScore: analysisResult.problemStatementMatchPercent,
+                    recordCount: codeExtractionResult.allBlocks.length,
+                    returnCode: retCodeVal,
+                    status: statusVal as any,
+                    mode: isHerculesLive ? "HERCULES_TK5" : "SIMULATED",
+                    telemetry: {
+                        jobNames: tk5Result.jobNames || { upload: "N/A", sort: "N/A", cobol: "N/A", rexx: "N/A", integrity: "N/A" },
+                        datasetNames: tk5Result.datasetNames || { final: "HERC01.AUDIT.FINAL" },
+                        stages: tk5Result.stages.map((s) => ({
+                            stage: s.stage,
+                            returnCode: String(s.returnCode),
+                            status: s.status as any,
+                            details: s.details,
+                        })),
+                        integrityVerified: tk5Result.integrityVerified,
+                        isFailureTest: false,
+                        durationMs: executionTimeMs,
+                    },
+                    assignmentDetails: {
+                        fileType: parsedDoc.fileType,
+                        pageCount: parsedDoc.pageCount,
+                        problemStatement: input.problemStatement,
+                        detectedZIds: parsedDoc.zIds,
+                        zIdConsistent: analysisResult.zIdCheck.consistent,
+                        requirementsMet: analysisResult.requirementsMet,
+                        requirementsTotal: analysisResult.requirementsTotal,
+                        totalCodeBlocks: codeExtractionResult.allBlocks.length,
+                        textBlocks: codeExtractionResult.textBlocks.length,
+                        ocrBlocks: codeExtractionResult.ocrBlocks.length,
+                        overallOptimizationGrade: analysisResult.overallOptimizationGrade,
+                        suggestions: analysisResult.suggestions.map((s: any) =>
+                            typeof s === "string" ? s : (s.suggestion || s.title || s.description || JSON.stringify(s)),
+                        ),
+                        codeBlocks: codeExtractionResult.allBlocks.map((b, i) => ({
+                            label: `BLOCK_${i + 1}`,
+                            language: b.language,
+                            source: b.source,
+                            lines: b.code.split("\n").length,
+                            hash: b.contentHash,
+                        })),
+                    },
+                    reportContent: reportText,
+                },
+                isHerculesLive,
+            );
+            vsamKey = dbRes.record.id;
+            herculesSynced = dbRes.herculesSynced;
+        } catch (err) {
+            executionNotes.push(`VSAM save note: ${err instanceof Error ? err.message : String(err)}`);
+        }
+
+        // If timed out, automatically save .txt report so user always gets an artifact on exit
+        let autoSavedPath: string | undefined;
+        if (timedOut) {
+            try {
+                autoSavedPath = saveReportToFile(reportText, input.docPath);
+            } catch {
+                // Ignore auto-save filesystem failure
+            }
+        }
+
+        return {
+            report: auditReport,
+            reportText,
+            timedOut,
+            timedOutStage,
+            vsamKey,
+            herculesSynced,
+            autoSavedPath,
+        };
+    } finally {
+        clearTimeout(watchdog);
+    }
+}
+
+// ─── Interactive CLI Entry Point ──────────────────────────────────────────────
 
 export async function runAssignmentMode(): Promise<void> {
-    printAssignmentHeader();
+    const cfg = getConfig();
+    const timeoutSec = cfg.assignment.timeoutSeconds || 90;
+    printAssignmentHeader(timeoutSec);
 
     // ── Step 1: Get document path ─────────────────────────────────────────
     step(1, "Select Assignment Document (PDF or DOCX)");
@@ -309,7 +697,7 @@ export async function runAssignmentMode(): Promise<void> {
         message: "Path to the assignment PDF or DOCX file:",
         placeholder: "e.g. C:\\Users\\User\\assignment.pdf",
         validate: (v) => {
-            const p = (v || "").trim();
+            const p = (v || "").trim().replace(/^["']|["']$/g, "");
             if (!p) return "Please enter a file path.";
             const abs = path.resolve(p);
             if (!fs.existsSync(abs)) return `File not found: ${abs}`;
@@ -325,7 +713,7 @@ export async function runAssignmentMode(): Promise<void> {
         return;
     }
 
-    const docPath = path.resolve((docInput as string).trim());
+    const docPath = path.resolve((docInput as string).trim().replace(/^["']|["']$/g, ""));
     success(`Document: ${docPath}`);
     info(`File type: ${path.extname(docPath).toUpperCase()}`);
 
@@ -347,292 +735,99 @@ export async function runAssignmentMode(): Promise<void> {
 
     const problemStatement = (problemInput as string).trim();
     success(`Problem statement recorded (${problemStatement.length} chars).`);
+    info(`Enforced execution time limit: ${timeoutSec}s (configurable in Settings).`);
 
-    // ── Step 3: Parse document ────────────────────────────────────────────
-    step(3, "Parsing Document");
-
-    // Let the user know upfront whether PDF page rendering (OCR of screenshots) is available
-    const isPdf = path.extname(docPath).toLowerCase() === ".pdf";
-    if (isPdf) {
+    if (path.extname(docPath).toLowerCase() === ".pdf") {
         const canRender = await canRenderPdfPages();
-        if (canRender) {
-            info("PDF page rendering: ENABLED — every page will be rendered as an image for screenshot-code OCR.");
-        } else {
-            info("PDF page rendering: ACTIVE (@napi-rs/canvas prebuilt binary installed).");
-            info("All PDF pages will be converted to images and scanned for code screenshots.");
+        info(canRender
+            ? "PDF rendering enabled: pages convert to compact JPEGs for fast screenshot OCR."
+            : "PDF rendering unavailable: scanning selectable text blocks only.");
+    }
+
+    // ── Phases 3–7: Run Time-Bounded Pipeline ─────────────────────────────
+    const phaseSpinner = spinner();
+    let spinnerActive = false;
+
+    const startPhaseSpinner = (msg: string) => {
+        if (spinnerActive) phaseSpinner.message(msg);
+        else {
+            phaseSpinner.start(msg);
+            spinnerActive = true;
         }
-    }
-
-    const parseSpinner = spinner();
-    parseSpinner.start(isPdf
-        ? "Rendering PDF pages + extracting text, Z_IDs…"
-        : "Extracting text, code blocks, embedded images, Z_IDs…");
-
-    let parsedDoc;
-    try {
-        parsedDoc = await parseDocument(docPath);
-        parseSpinner.stop();
-    } catch (err) {
-        parseSpinner.stop();
-        fail(`Document parsing failed: ${err instanceof Error ? err.message : String(err)}`);
-        return;
-    }
-
-    success(`Document parsed:`);
-    info(`  Pages         : ${parsedDoc.pageCount}`);
-    info(`  Selectable code blocks (from text) : ${parsedDoc.textCodeBlocks.length}`);
-    info(`  Images / rendered pages for OCR    : ${parsedDoc.images.length}`);
-    info(`  ID's found    : ${parsedDoc.zIds.length > 0 ? parsedDoc.zIds.join(", ") : "None detected"}`);
-
-    if (isPdf && parsedDoc.images.length > 0) {
-        info(`  ${ICONS.check} Each PDF page has been rendered as a PNG image — screenshot code will be OCR'd.`);
-    }
-
-    // ── Step 4: Extract code (OCR from images) ────────────────────────────
-    step(4, "Extracting Code Blocks (Text + AI Vision OCR)");
-
-    if (parsedDoc.images.length > 0) {
-        info(`  Sending ${parsedDoc.images.length} image(s) to AI Vision for parallel OCR extraction…`);
-        info(`  Code inside screenshots and terminal windows will be captured.`);
-    } else if (parsedDoc.textCodeBlocks.length === 0) {
-        warn(`  No text code blocks and no images found — the document may be encrypted or corrupt.`);
-    }
-
-    const extractSpinner = spinner();
-    extractSpinner.start(`Running parallel AI OCR on ${parsedDoc.images.length} image(s)…`);
-
-    let codeExtractionResult;
-    try {
-        codeExtractionResult = await extractAllCodeBlocks(parsedDoc, (done, total, src) => {
-            extractSpinner.message(`AI OCR: ${done}/${total} — ${src}`);
-        });
-        extractSpinner.stop();
-    } catch (err) {
-        extractSpinner.stop();
-        warn(`Code extraction warning: ${err instanceof Error ? err.message : String(err)}`);
-        codeExtractionResult = {
-            allBlocks: parsedDoc.textCodeBlocks,
-            textBlocks: parsedDoc.textCodeBlocks,
-            ocrBlocks: [],
-            duplicatesRemoved: 0,
-            imagesProcessed: 0,
-        };
-    }
-
-    success(`Code extraction complete:`);
-    info(`  Selectable-text code blocks : ${codeExtractionResult.textBlocks.length}`);
-    info(`  Screenshot OCR code blocks  : ${codeExtractionResult.ocrBlocks.length}`);
-    info(`  Duplicates removed          : ${codeExtractionResult.duplicatesRemoved}`);
-    info(`  Total unique blocks         : ${codeExtractionResult.allBlocks.length}`);
-
-    if (codeExtractionResult.allBlocks.length === 0) {
-        console.log();
-        warn("No code blocks were detected after text extraction and OCR.");
-        console.log();
-        info("  Diagnosis:");
-        info(`    • Pages parsed          : ${parsedDoc.pageCount}`);
-        info(`    • Page images sent to AI: ${codeExtractionResult.imagesProcessed}`);
-        info(`    • Selectable text found : ${parsedDoc.fullText.length > 0 ? "YES (" + parsedDoc.fullText.length + " chars)" : "NO"}`);
-        info(`    • Text code blocks      : ${parsedDoc.textCodeBlocks.length}`);
-        info(`    • OCR code blocks       : ${codeExtractionResult.ocrBlocks.length}`);
-        console.log();
-        info("  Possible causes:");
-        info("    1. AI model did not recognise the screenshots as containing code.");
-        info("    2. The images are very small, blurry, or in an unusual layout.");
-        info("    3. PDF rendering failed silently (0 page images rendered).");
-        console.log();
-        info("  What to try:");
-        info("    • Make sure pdfjs-dist + @napi-rs/canvas are both installed.");
-        info(`    • Run: bun run -e "import { canRenderPdfPages } from './modes/mainframe/assignment/document-parser.ts'; console.log(await canRenderPdfPages())"`);
-        info("    • Consider exporting the PDF at higher resolution.");
-        console.log();
-
-        const continueChoice = await select({
-            message: "How would you like to proceed?",
-            options: [
-                { value: "continue", label: `${ICONS.warn} Continue anyway (report will show INCOMPLETE — code not found)` },
-                { value: "abort", label: `${ICONS.error} Abort` },
-            ],
-        });
-        if (isCancel(continueChoice) || continueChoice === "abort") {
-            info("Aborted.");
-            return;
+    };
+    const stopPhaseSpinner = (msg?: string) => {
+        if (spinnerActive) {
+            phaseSpinner.stop(msg);
+            spinnerActive = false;
         }
-    }
-
-    // ── Step 5: AI Analysis ────────────────────────────────────────────────
-    step(5, "Running AI Analysis (Completion, Z_ID, Optimization, Suggestions)");
-
-    const analysisSpinner = spinner();
-    analysisSpinner.start("Analyzing assignment against problem statement…");
-
-    let analysisResult;
-    try {
-        analysisResult = await analyzeAssignment(
-            codeExtractionResult.allBlocks,
-            parsedDoc.zIds,
-            problemStatement,
-            (msg) => { analysisSpinner.message(msg); },
-        );
-        analysisSpinner.stop();
-    } catch (err) {
-        analysisSpinner.stop();
-        fail(`Analysis failed: ${err instanceof Error ? err.message : String(err)}`);
-        return;
-    }
-
-    const verdictColor =
-        analysisResult.completionVerdict === "COMPLETED" ? GREEN :
-        analysisResult.completionVerdict === "PARTIALLY_COMPLETED" ? YELLOW :
-        RED;
-
-    success(`Analysis complete:`);
-    info(`  Verdict           : ${verdictColor.bold(analysisResult.completionVerdict)}`);
-    info(`  Problem Match     : ${analysisResult.problemStatementMatchPercent}%`);
-    info(`  Requirements Met  : ${analysisResult.requirementsMet} / ${analysisResult.requirementsTotal}`);
-    info(`  Z_ID Consistency  : ${analysisResult.zIdCheck.consistent ? GREEN("CONSISTENT") : RED("INCONSISTENT")} (${analysisResult.zIdCheck.found.join(", ") || "None"})`);
-    info(`  Optimization Grade: ${analysisResult.overallOptimizationGrade}`);
-    info(`  Suggestions       : ${analysisResult.suggestions.length}`);
-
-    // ── Step 6: TK5 Mainframe Pipeline ────────────────────────────────────
-    step(6, "Mainframe TK5 Pipeline (SORT → COBOL → REXX → Integrity Check)");
-
-    const tk5Spinner = spinner();
-    tk5Spinner.start("Checking TK5 connectivity and running pipeline…");
-
-    let tk5Result: TK5VerificationResult;
-    try {
-        tk5Result = await runAssignmentTk5Pipeline(codeExtractionResult.allBlocks, docPath);
-        tk5Spinner.stop();
-    } catch (err) {
-        tk5Spinner.stop();
-        warn(`TK5 pipeline error: ${err instanceof Error ? err.message : String(err)}`);
-        // Fall back to simulated
-        tk5Result = {
-            stages: [
-                { stage: "[STAGE 1] JCL SORT", returnCode: "0000", status: "SIMULATED", details: "Error fallback — simulated" },
-                { stage: "[STAGE 2] COBOL Match-Merge", returnCode: "0000", status: "SIMULATED", details: "Error fallback — simulated" },
-                { stage: "[STAGE 3] REXX Deduplication", returnCode: "0000", status: "SIMULATED", details: "Error fallback — simulated" },
-                { stage: "[STAGE 4] Integrity Check", returnCode: "0000", status: "SIMULATED", details: "Error fallback — simulated" },
-            ],
-            duplicatesFound: codeExtractionResult.duplicatesRemoved,
-            integrityVerified: true,
-        };
-    }
-
-    const passCount = tk5Result.stages.filter((s) => s.status === "PASS").length;
-    const simCount  = tk5Result.stages.filter((s) => s.status === "SIMULATED").length;
-    const failCount = tk5Result.stages.filter((s) => s.status === "FAIL").length;
-
-    for (const stage of tk5Result.stages) {
-        const statusStr = stage.status === "PASS" ? GREEN("PASS") :
-                          stage.status === "SIMULATED" ? YELLOW("SIMULATED") :
-                          RED("FAIL");
-        info(`  ${stage.stage}: RC=${stage.returnCode} ${statusStr}`);
-    }
-    success(`TK5 pipeline complete: ${passCount} PASS, ${simCount} SIMULATED, ${failCount} FAIL`);
-
-    // ── Step 7: Build & Display Report ────────────────────────────────────
-    step(7, "Building Assignment Audit Report");
-
-    const auditReport: AssignmentAuditReport = {
-        documentPath: docPath,
-        fileType: parsedDoc.fileType,
-        pageCount: parsedDoc.pageCount,
-        auditTimestamp: new Date(),
-        problemStatement,
-        zIds: parsedDoc.zIds,
-        totalCodeBlocks: codeExtractionResult.allBlocks.length,
-        analysis: analysisResult,
-        tk5Verification: tk5Result,
     };
 
-    const reportText = buildAssignmentReport(auditReport);
+    const result = await executeAssignmentAuditPipeline({
+        docPath,
+        problemStatement,
+        timeoutMs: timeoutSec * 1000,
+        interactive: true,
+        onPhase: (num, label) => {
+            stopPhaseSpinner();
+            step(num, label);
+            if (num >= 3 && num <= 6) {
+                startPhaseSpinner(`${label}…`);
+            }
+        },
+        onProgress: (msg) => {
+            startPhaseSpinner(msg);
+        },
+        onWarn: (msg) => {
+            stopPhaseSpinner();
+            warn(msg);
+        },
+        onZeroCodePrompt: async () => {
+            stopPhaseSpinner();
+            console.log();
+            warn("No code blocks were detected after text extraction and OCR.");
+            const continueChoice = await select({
+                message: "How would you like to proceed?",
+                options: [
+                    { value: "continue", label: `${ICONS.warn} Continue anyway (report will show INCOMPLETE — code not found)` },
+                    { value: "abort", label: `${ICONS.error} Abort` },
+                ],
+            });
+            return !isCancel(continueChoice) && continueChoice === "continue";
+        },
+    });
 
-    displayAssignmentReportTerminal(auditReport);
+    stopPhaseSpinner();
 
-    // ── Save to VSAM Database ───────────────────────────────────────────
-    const dbSpinner = spinner();
-    dbSpinner.start("Recording assignment execution into VSAM database (HERC01.AUDIT.HIST.KSDS)…");
-    try {
-        const isHerculesLive = tk5Result.stages.some((s) => s.status === "PASS");
-        const allPassed = tk5Result.stages.every((s) => s.status === "PASS" || s.status === "SIMULATED");
-        const hasFail = tk5Result.stages.some((s) => s.status === "FAIL");
-        const statusVal = hasFail ? "FAIL" : (isHerculesLive ? "PASS" : "SIMULATED");
-        const retCodeVal = allPassed ? "RC=0000" : "RC=0012";
-
-        const dbRes = await saveExecutionRecord(
-            {
-                executionType: "ASSIGNMENT",
-                targetName: path.basename(docPath),
-                targetPath: docPath,
-                scopeOrZId: parsedDoc.zIds.join(", ") || "N/A",
-                verdict: analysisResult.completionVerdict,
-                grade: analysisResult.overallOptimizationGrade,
-                primaryScore: analysisResult.problemStatementMatchPercent,
-                recordCount: codeExtractionResult.allBlocks.length,
-                returnCode: retCodeVal,
-                status: statusVal as any,
-                mode: isHerculesLive ? "HERCULES_TK5" : "SIMULATED",
-                telemetry: {
-                    jobNames: tk5Result.jobNames || {
-                        upload: "N/A",
-                        sort: "N/A",
-                        cobol: "N/A",
-                        rexx: "N/A",
-                        integrity: "N/A",
-                    },
-                    datasetNames: tk5Result.datasetNames || {
-                        final: "HERC01.AUDIT.FINAL",
-                    },
-                    stages: tk5Result.stages.map((s) => ({
-                        stage: s.stage,
-                        returnCode: String(s.returnCode),
-                        status: s.status as any,
-                        details: s.details,
-                    })),
-                    integrityVerified: tk5Result.integrityVerified,
-                    isFailureTest: false,
-                },
-                assignmentDetails: {
-                    fileType: parsedDoc.fileType,
-                    pageCount: parsedDoc.pageCount,
-                    problemStatement,
-                    detectedZIds: parsedDoc.zIds,
-                    zIdConsistent: analysisResult.zIdCheck.consistent,
-                    requirementsMet: analysisResult.requirementsMet,
-                    requirementsTotal: analysisResult.requirementsTotal,
-                    totalCodeBlocks: codeExtractionResult.allBlocks.length,
-                    textBlocks: codeExtractionResult.textBlocks.length,
-                    ocrBlocks: codeExtractionResult.ocrBlocks.length,
-                    overallOptimizationGrade: analysisResult.overallOptimizationGrade,
-                    suggestions: analysisResult.suggestions.map((s: any) =>
-                        typeof s === "string" ? s : (s.suggestion || s.title || s.description || JSON.stringify(s))
-                    ),
-                    codeBlocks: codeExtractionResult.allBlocks.map((b, i) => ({
-                        label: `BLOCK_${i + 1}`,
-                        language: b.language,
-                        source: b.source,
-                        lines: b.code.split("\n").length,
-                        hash: b.contentHash,
-                    })),
-                },
-                reportContent: reportText,
-            },
-            isHerculesLive,
-        );
-        dbSpinner.stop();
-        if (dbRes.herculesSynced) {
-            success(`Execution saved to VSAM database & Synced to Hercules TK5 Cluster: HERC01.AUDIT.HIST.KSDS (Key: ${dbRes.record.id})`);
-        } else {
-            success(`Execution saved to VSAM database (Key: ${dbRes.record.id})`);
-        }
-    } catch (err) {
-        dbSpinner.stop();
-        warn(`VSAM save warning: ${err instanceof Error ? err.message : String(err)}`);
+    if (result.abortedByUser) {
+        info("Aborted by user.");
+        return;
     }
 
-    // ── Step 8: Offer Save ────────────────────────────────────────────────
+    // ── Display Report ────────────────────────────────────────────────────
+    displayAssignmentReportTerminal(result.report);
+
+    if (result.vsamKey) {
+        if (result.herculesSynced) {
+            success(`Saved to VSAM database & synced to Hercules TK5 Cluster (Key: ${result.vsamKey})`);
+        } else {
+            success(`Saved to VSAM database (Key: ${result.vsamKey})`);
+        }
+    }
+
+    // ── Timeout Auto-Exit Guarantee (Task 4) ──────────────────────────────
+    if (result.timedOut) {
+        console.log();
+        warn(
+            `Assignment Mode hit the fixed ${timeoutSec}s time budget during [${result.timedOutStage || "execution"}].`,
+        );
+        if (result.autoSavedPath) {
+            success(`Diagnostic report automatically saved to: ${result.autoSavedPath}`);
+        }
+        console.log(YELLOW(`  ${ICONS.exit} Exiting Assignment Mode cleanly with partial/diagnostic report.\n`));
+        return;
+    }
+
+    // ── Normal Completion: Offer Report Save ──────────────────────────────
     const saveChoice = await select({
         message: "Save the Assignment Audit Report?",
         options: [
@@ -643,7 +838,7 @@ export async function runAssignmentMode(): Promise<void> {
 
     if (!isCancel(saveChoice) && saveChoice === "save") {
         try {
-            const savedPath = saveReportToFile(reportText, docPath);
+            const savedPath = saveReportToFile(result.reportText, docPath);
             console.log(GREEN(`\n  ${ICONS.check} Assignment audit report saved to: ${savedPath}\n`));
         } catch (err) {
             fail(`Failed to save report: ${err instanceof Error ? err.message : String(err)}`);

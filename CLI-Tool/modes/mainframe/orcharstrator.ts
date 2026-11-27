@@ -23,7 +23,7 @@ import os from "node:os";
 import fs from "node:fs";
 import { text, select, spinner, isCancel } from "@clack/prompts";
 import { generateText } from "ai";
-import { getAgentModel } from "../../ai/ai.config.ts";
+import { getAgentModel, hasOpenRouterKey } from "../../ai/ai.config.ts";
 import { scanRepository } from "./scanner.ts";
 import { promptUserForAuditScope } from "./partitioner.ts";
 import { flatFileToInlineData } from "./flat-file-writer.ts";
@@ -106,6 +106,10 @@ async function runAiJudgmentPass(
 ): Promise<Map<string, UsageType>> {
     const judgments = new Map<string, UsageType>();
 
+    if (!hasOpenRouterKey()) {
+        return judgments;
+    }
+
     // Only judge files that have imports detected
     const filesToJudge = scanResult.scannedFiles.filter((f) => f.imports.length > 0);
 
@@ -140,7 +144,14 @@ async function runAiJudgmentPass(
         ].join("\n");
 
         try {
-            const result = await generateText({ model, prompt, maxOutputTokens: 2000 });
+            const result = await generateText({
+                model,
+                prompt,
+                maxOutputTokens: 2000,
+                maxRetries: 0,
+                timeout: 22_000,
+                abortSignal: AbortSignal.timeout(22_000),
+            });
             const text = result.text?.trim() || "[]";
 
             // Extract JSON array from response
@@ -1137,6 +1148,9 @@ async function generateAiEnhancedReport(
     };
 
     try {
+        if (!hasOpenRouterKey()) {
+            return buildEnrichedNormalReport(scanResult, baseReport, isFailureTest);
+        }
         const model = await getAgentModel();
         const isScoped = Boolean(scanResult.subScope && scanResult.subScope !== "Entire Project");
         const prompt = [
@@ -1180,6 +1194,9 @@ async function generateAiEnhancedReport(
             model,
             prompt,
             maxOutputTokens: 3500,
+            maxRetries: 0,
+            timeout: 30_000,
+            abortSignal: AbortSignal.timeout(30_000),
         });
 
         if (result.text && result.text.trim().length > 100) {

@@ -164,7 +164,10 @@ function buildSection5(report: AssignmentAuditReport): string[] {
 // ─── Main Plain Report Builder (for .txt saving) ──────────────────────────────
 
 export function buildAssignmentReport(report: AssignmentAuditReport): string {
-    const { documentPath, fileType, pageCount, auditTimestamp, problemStatement, zIds, totalCodeBlocks } = report;
+    const {
+        documentPath, fileType, pageCount, auditTimestamp, problemStatement, zIds, totalCodeBlocks,
+        executionTimeMs, timedOut, timedOutStage, executionNotes, analysis,
+    } = report;
 
     const lines: string[] = [
         "",
@@ -177,7 +180,20 @@ export function buildAssignmentReport(report: AssignmentAuditReport): string {
         `  Code Blocks    : ${totalCodeBlocks}`,
         `  Z_IDs Detected : ${zIds.length > 0 ? zIds.join(", ") : "None"}`,
         `  Audit Time     : ${auditTimestamp.toISOString()}`,
+        ...(executionTimeMs !== undefined ? [`  Duration       : ${(executionTimeMs / 1000).toFixed(1)}s`] : []),
+        ...(timedOut ? [`  Exec Status    : TIMED OUT during [${timedOutStage || "Execution"}] — Partial/Fallback Report Generated`] : []),
+        ...(analysis.usedFallback && analysis.fallbackReason ? [`  AI Evaluator   : Static Heuristic Fallback (${analysis.fallbackReason})`] : []),
         `  Problem Stmt   : ${problemStatement.slice(0, 60)}${problemStatement.length > 60 ? "..." : ""}`,
+    ];
+
+    if (executionNotes && executionNotes.length > 0) {
+        lines.push("", "  Execution Notes:");
+        for (const note of executionNotes) {
+            lines.push(`    * ${note}`);
+        }
+    }
+
+    lines.push(
         "",
         ...buildSection1(report),
         "",
@@ -193,7 +209,7 @@ export function buildAssignmentReport(report: AssignmentAuditReport): string {
         "  END OF ASSIGNMENT AUDIT REPORT",
         SEP,
         "",
-    ];
+    );
 
     return lines.join("\n");
 }
@@ -213,7 +229,10 @@ function makeProgressBar(percent: number, width: number = 20): string {
  * terminal colors, styled cards, and visual indicator badges.
  */
 export function displayAssignmentReportTerminal(report: AssignmentAuditReport): void {
-    const { documentPath, fileType, pageCount, auditTimestamp, problemStatement, zIds, totalCodeBlocks, analysis, tk5Verification } = report;
+    const {
+        documentPath, fileType, pageCount, auditTimestamp, problemStatement, zIds, totalCodeBlocks,
+        analysis, tk5Verification, executionTimeMs, timedOut, timedOutStage, executionNotes,
+    } = report;
 
     console.log();
     console.log(PURPLE.bold("  ╔══════════════════════════════════════════════════════════════════╗"));
@@ -222,12 +241,26 @@ export function displayAssignmentReportTerminal(report: AssignmentAuditReport): 
     console.log(PURPLE.bold("  ╚══════════════════════════════════════════════════════════════════╝"));
     console.log();
 
+    if (timedOut) {
+        console.log(chalk.bgYellow.black.bold(`  ⚠ TIME LIMIT REACHED during [${timedOutStage || "Audit"}] — Exited with Diagnostic Report  `));
+        console.log();
+    }
+
     // Document Telemetry Card
     console.log(`  ${BOLD("📄 Document       :")} ${CYAN.bold(path.basename(documentPath))}`);
     console.log(`  ${BOLD("🏷️  File Type      :")} ${BLUE.bold(fileType.toUpperCase())} ${DIM(`(${pageCount} pages, ${totalCodeBlocks} code blocks)`)}`);
     console.log(`  ${BOLD("🎓 Student Z_IDs  :")} ${zIds.length > 0 ? zIds.map((id) => PURPLE.bold(`[${id}]`)).join(" ") : YELLOW("None Detected")}`);
-    console.log(`  ${BOLD("⏱️  Audit Timestamp:")} ${DIM(auditTimestamp.toISOString())}`);
+    console.log(`  ${BOLD("⏱️  Audit Timestamp:")} ${DIM(auditTimestamp.toISOString())}${executionTimeMs !== undefined ? CYAN(` (${(executionTimeMs / 1000).toFixed(1)}s)`) : ""}`);
+    if (analysis.usedFallback && analysis.fallbackReason) {
+        console.log(`  ${BOLD("🧠 Evaluator      :")} ${YELLOW(`Static Heuristic (${analysis.fallbackReason})`)}`);
+    }
     console.log(`  ${BOLD("🎯 Problem Stmt   :")} ${chalk.italic.dim(`"${problemStatement.slice(0, 75)}${problemStatement.length > 75 ? "..." : ""}"`)}`);
+    if (executionNotes && executionNotes.length > 0) {
+        console.log(`  ${BOLD("📝 Exec Notes     :")}`);
+        for (const note of executionNotes.slice(0, 4)) {
+            console.log(`     ${YELLOW("•")} ${DIM(note)}`);
+        }
+    }
     console.log();
 
     // SECTION 1: Completion Status

@@ -2,12 +2,13 @@
  * Assignment Mode — Code Extractor (AI Vision / OCR)
  * ---------------------------------------------------
  * Sends document images to an AI vision model to extract code from screenshots.
- * Also merges and deduplicates code blocks extracted from the text parser.
+ * Uses a bounded worker pool, strict per-call AbortSignals, and fatal-error
+ * short-circuiting so OCR never stalls indefinitely.
  */
 
 import crypto from "node:crypto";
 import { generateText } from "ai";
-import { getVisionModel } from "../../../ai/ai.config.ts";
+import { getVisionModel, hasOpenRouterKey } from "../../../ai/ai.config.ts";
 import type { ParsedDocument, ExtractedCodeBlock, ExtractedImage } from "./types.ts";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -30,24 +31,65 @@ function detectLanguageFromOcr(code: string): string {
     return "Unknown";
 }
 
+function isFatalModelOrAuthError(err: unknown): string | null {
+    const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+    if (msg.includes("api key is not configured") || msg.includes("401") || msg.includes("unauthorized") || msg.includes("invalid api key")) {
+        return "OpenRouter authentication failed (invalid or missing API key)";
+    }
+    if (msg.includes("402") || msg.includes("insufficient credits") || msg.includes("payment required")) {
+        return "OpenRouter credit quota exceeded";
+    }
+    if (msg.includes("does not support image") || msg.includes("image input") || msg.includes("vision") && msg.includes("not support") || msg.includes("no endpoints found")) {
+        return "Selected model does not support Vision/OCR image inputs (configure a Vision model in Settings)";
+    }
+    return null;
+}
+
+function linkAbortSignals(...signals: Array<AbortSignal | undefined>): AbortSignal {
+    const valid = signals.filter(Boolean) as AbortSignal[];
+    if (valid.length === 1) return valid[0]!;
+    if (typeof AbortSignal.any === "function") {
+        return AbortSignal.any(valid);
+    }
+    const ctrl = new AbortController();
+    for (const sig of valid) {
+        if (sig.aborted) {
+            ctrl.abort(sig.reason);
+            return ctrl.signal;
+        }
+        sig.addEventListener("abort", () => ctrl.abort(sig.reason), { once: true });
+    }
+    return ctrl.signal;
+}
+
 // ─── OCR via AI Vision ───────────────────────────────────────────────────────
 
-/**
- * Send a single image to the AI vision model and ask it to extract code.
- * Returns the raw extracted code text (may be empty if no code in image).
- */
 async function extractCodeFromImage(
     image: ExtractedImage,
     pageNumber: number,
     blockStartIndex: number,
-): Promise<ExtractedCodeBlock[]> {
-    const maxRetries = 2;
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    deadlineAt: number,
+    abortSignal: AbortSignal,
+): Promise<{ blocks: ExtractedCodeBlock[]; fatalReason?: string; timedOut?: boolean }> {
+    const maxAttempts = 2;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const remainingMs = deadlineAt - Date.now();
+        if (abortSignal.aborted || remainingMs < 1500) {
+            return { blocks: [], timedOut: true };
+        }
+
+        const perImageTimeout = Math.min(18_000, remainingMs);
+        const callSignal = linkAbortSignals(abortSignal, AbortSignal.timeout(perImageTimeout));
+
         try {
             const model = await getVisionModel();
 
             const { text } = await generateText({
                 model,
+                maxRetries: 0, // Prevent hidden multi-attempt backoff stalls inside AI SDK
+                abortSignal: callSignal,
+                timeout: perImageTimeout,
                 messages: [
                     {
                         role: "user",
@@ -59,18 +101,13 @@ async function extractCodeFromImage(
                             {
                                 type: "text",
                                 text: [
-                                    "You are an expert OCR and code extraction engine analyzing a student assignment screenshot.",
-                                    "The image may be a TN3270 terminal (green screen), a command terminal, or an IDE (e.g. VS Code).",
-                                    "",
-                                    "TASK: Extract ALL source code exactly as visible in the image.",
-                                    "",
-                                    "CRITICAL RULES:",
-                                    "1. Extract ONLY the code. Strip away terminal titlebars, OS window chrome, and status lines.",
-                                    "2. Strip line numbers at the start of lines (e.g., '000100', '1 |') so only the pure code remains.",
-                                    "3. For COBOL, JCL, and REXX, preserve proper keywords, indentation, and structure.",
-                                    "4. If multiple programs or routines appear, separate them with '--- CODE BLOCK ---'.",
-                                    "5. If there is NO computer code visible in this image, respond with ONLY: NO_CODE",
-                                    "6. Return ONLY the code. Do NOT add markdown code fences (```) or conversational text.",
+                                    "Extract ALL visible source code verbatim from this student assignment screenshot.",
+                                    "Rules:",
+                                    "1. Output ONLY pure source code (strip UI chrome, titlebars, and gutter line numbers).",
+                                    "2. Preserve COBOL/JCL/REXX/code keywords and indentation.",
+                                    "3. Separate multiple distinct blocks with '--- CODE BLOCK ---'.",
+                                    "4. If no code is visible, reply with ONLY: NO_CODE",
+                                    "5. Do not wrap in markdown fences or add commentary.",
                                 ].join("\n"),
                             },
                         ],
@@ -79,10 +116,9 @@ async function extractCodeFromImage(
             });
 
             if (!text || text.trim() === "NO_CODE" || text.trim().length < 10) {
-                return [];
+                return { blocks: [] };
             }
 
-            // Split by separator if multiple blocks
             const rawBlocks = text.split(/---\s*CODE BLOCK\s*---/i);
             const results: ExtractedCodeBlock[] = [];
 
@@ -100,24 +136,30 @@ async function extractCodeFromImage(
                 });
             }
 
-            return results;
-        } catch {
-            if (attempt === maxRetries) {
-                return [];
+            return { blocks: results };
+        } catch (err) {
+            const fatal = isFatalModelOrAuthError(err);
+            if (fatal) {
+                return { blocks: [], fatalReason: fatal };
             }
-            // Small pause before retry
-            await new Promise((resolve) => setTimeout(resolve, 800));
+
+            if (abortSignal.aborted || deadlineAt - Date.now() < 6000 || attempt === maxAttempts) {
+                const msg = err instanceof Error ? err.message : String(err);
+                return {
+                    blocks: [],
+                    timedOut: msg.toLowerCase().includes("abort") || msg.toLowerCase().includes("timeout"),
+                };
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 400));
         }
     }
-    return [];
+
+    return { blocks: [] };
 }
 
 // ─── Deduplication ───────────────────────────────────────────────────────────
 
-/**
- * Remove duplicate code blocks (same content hash) keeping the first occurrence.
- * Reassigns sequential indices after deduplication.
- */
 function deduplicateBlocks(blocks: ExtractedCodeBlock[]): ExtractedCodeBlock[] {
     const seen = new Set<string>();
     const unique: ExtractedCodeBlock[] = [];
@@ -133,60 +175,137 @@ function deduplicateBlocks(blocks: ExtractedCodeBlock[]): ExtractedCodeBlock[] {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
+export interface ExtractCodeOptions {
+    timeoutMs?: number;
+    abortSignal?: AbortSignal;
+}
+
 export interface CodeExtractionResult {
     allBlocks: ExtractedCodeBlock[];
     textBlocks: ExtractedCodeBlock[];
     ocrBlocks: ExtractedCodeBlock[];
     duplicatesRemoved: number;
     imagesProcessed: number;
+    timedOut?: boolean;
+    warnings?: string[];
 }
 
 /**
- * Extract all code blocks from a parsed document:
- * 1. Text-based blocks from the parser (already in ParsedDocument)
- * 2. OCR blocks from each embedded image (via AI vision with parallel batching)
- * 3. Deduplicate by content hash
+ * Extract all code blocks from a parsed document using a bounded worker pool.
  */
 export async function extractAllCodeBlocks(
     parsedDoc: ParsedDocument,
     onProgress?: (done: number, total: number, source: string) => void,
+    options: ExtractCodeOptions = {},
 ): Promise<CodeExtractionResult> {
     const textBlocks = parsedDoc.textCodeBlocks;
-    const ocrBlocks: ExtractedCodeBlock[] = [];
+    const warnings: string[] = [];
 
-    const images = parsedDoc.images;
-    const total = images.length;
+    if (parsedDoc.images.length === 0) {
+        const unique = deduplicateBlocks(textBlocks);
+        return {
+            allBlocks: unique,
+            textBlocks,
+            ocrBlocks: [],
+            duplicatesRemoved: textBlocks.length - unique.length,
+            imagesProcessed: 0,
+        };
+    }
 
-    // Process images in parallel batches of 3 to speed up extraction by 3x-4x
-    const BATCH_SIZE = 3;
+    if (!hasOpenRouterKey()) {
+        const unique = deduplicateBlocks(textBlocks);
+        warnings.push("AI Vision OCR skipped: OpenRouter API key is not configured.");
+        return {
+            allBlocks: unique,
+            textBlocks,
+            ocrBlocks: [],
+            duplicatesRemoved: textBlocks.length - unique.length,
+            imagesProcessed: 0,
+            warnings,
+        };
+    }
+
+    const total = parsedDoc.images.length;
+    const startAt = Date.now();
+    const timeoutMs = options.timeoutMs ?? 45_000;
+    const deadlineAt = startAt + timeoutMs;
+
+    const phaseController = new AbortController();
+    const deadlineTimer = setTimeout(() => phaseController.abort(new Error("OCR_TIMEOUT")), timeoutMs);
+    const parentAbortHandler = () => phaseController.abort(options.abortSignal?.reason);
+    options.abortSignal?.addEventListener("abort", parentAbortHandler, { once: true });
+
+    const perImageResults: ExtractedCodeBlock[][] = Array.from({ length: total }, () => []);
+    let nextIdx = 0;
     let completedCount = 0;
+    let imagesAttemptedSucceeded = 0;
+    let timedOut = false;
+    let fatalReason: string | null = null;
 
-    for (let i = 0; i < images.length; i += BATCH_SIZE) {
-        const batch = images.slice(i, i + BATCH_SIZE);
-        const batchPromises = batch.map(async (img, offset) => {
-            const blockStart = textBlocks.length + ocrBlocks.length + offset * 5;
-            const extracted = await extractCodeFromImage(img, img.pageNumber, blockStart);
+    const CONCURRENCY = Math.min(4, total);
+
+    async function worker(): Promise<void> {
+        while (true) {
+            if (phaseController.signal.aborted || fatalReason || Date.now() >= deadlineAt) {
+                if (Date.now() >= deadlineAt || phaseController.signal.aborted) timedOut = true;
+                return;
+            }
+            const idx = nextIdx++;
+            if (idx >= total) return;
+
+            const img = parsedDoc.images[idx]!;
+            const res = await extractCodeFromImage(
+                img,
+                img.pageNumber,
+                textBlocks.length + idx * 5,
+                deadlineAt,
+                phaseController.signal,
+            );
+
+            if (res.fatalReason) {
+                fatalReason = res.fatalReason;
+                phaseController.abort(new Error(res.fatalReason));
+                return;
+            }
+
+            if (res.timedOut) {
+                timedOut = true;
+            } else {
+                imagesAttemptedSucceeded++;
+            }
+
+            perImageResults[idx] = res.blocks;
             completedCount++;
-            onProgress?.(completedCount, total, `Image ${completedCount}/${total} (page ${img.pageNumber})`);
-            return extracted;
-        });
-
-        const batchResults = await Promise.all(batchPromises);
-        for (const res of batchResults) {
-            ocrBlocks.push(...res);
+            const elapsedSec = Math.round((Date.now() - startAt) / 1000);
+            onProgress?.(completedCount, total, `Page ${img.pageNumber} (${elapsedSec}s)`);
         }
     }
 
+    try {
+        await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+    } finally {
+        clearTimeout(deadlineTimer);
+        options.abortSignal?.removeEventListener("abort", parentAbortHandler);
+    }
+
+    if (fatalReason) {
+        warnings.push(`AI Vision OCR stopped: ${fatalReason}`);
+    }
+    if (timedOut) {
+        warnings.push(`AI Vision OCR reached time limit after processing ${completedCount}/${total} image(s); proceeding with extracted results.`);
+    }
+
+    const ocrBlocks = perImageResults.flat();
     const combined = [...textBlocks, ...ocrBlocks];
-    const before = combined.length;
     const unique = deduplicateBlocks(combined);
-    const duplicatesRemoved = before - unique.length;
 
     return {
         allBlocks: unique,
         textBlocks,
         ocrBlocks,
-        duplicatesRemoved,
-        imagesProcessed: images.length,
+        duplicatesRemoved: combined.length - unique.length,
+        imagesProcessed: imagesAttemptedSucceeded,
+        timedOut,
+        warnings: warnings.length > 0 ? warnings : undefined,
     };
 }

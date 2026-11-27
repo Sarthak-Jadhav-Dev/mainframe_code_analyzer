@@ -42,6 +42,7 @@
   - [Telegram Mode](#telegram-mode)
 - [🤖 Agent Tools](#-agent-tools)
 - [📁 Project Structure](#-project-structure)
+- [🗄️ VSAM Record Architecture](#️-vsam-record-architecture)
 - [🛠️ Tech Stack](#️-tech-stack)
 - [🤝 Contributing](#-contributing)
 
@@ -101,6 +102,29 @@ Interactive codebase question answering:
 
 </td>
 </tr>
+<tr>
+<td width="50%">
+
+### 🗄️ VSAM Database & Execution History
+Persistent audit telemetry & mainframe storage:
+- Dual-persistence: JSON store + physical fixed-width VSAM records
+- Live sync to Hercules TK5 dataset `HERC01.AUDIT.HIST.DATA` (DASD: `WORK01`)
+- Detailed stage telemetry: real JCL job names, return codes, and timestamps
+- Interactive query engine: filter by Type, Status (`PASS`/`FAIL`), Z_ID, or Keyword
+- Export histories to JSON, physical VSAM `.dat`, or CSV
+
+</td>
+<td width="50%">
+
+### 🎨 Vibrant Terminal UI & Theming
+Modern developer console aesthetics:
+- Harmonious curated theme (Cyan, Purple, Green, Yellow, Blue, Red)
+- Dynamic ASCII progress bars (`[████████░░░░]`) and status pills
+- Double-line styled inspection cards with ANSI colorizer
+- Formatted metrics, priority badges, and complexity breakdowns
+
+</td>
+</tr>
 </table>
 
 ---
@@ -127,7 +151,8 @@ bun run index.ts wakeup
   ├───────────────────────────────────────────────────────────────┤
   │  🖥️ Mainframe Mode                                            │
   │     ├── 📁 Codebase Audit   (AST + AI + TK5 MVS Batch)        │
-  │     └── 📋 Assignment Audit (PDF/DOCX/OCR + AI + TK5 MVS)     │
+  │     ├── 📋 Assignment Audit (PDF/DOCX/OCR + AI + TK5 MVS)     │
+  │     └── 🗄️ Database / VSAM  (160-byte KSDS + TK5 Storage Sync)│
   │  🔍 Ask Mode                 (Read-only Code Q&A)             │
   │  📊 Stats Mode               (OpenRouter Usage & Analytics)   │
   └───────────────────────────────────────────────────────────────┘
@@ -145,65 +170,45 @@ bun run index.ts wakeup
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| [Bun](https://bun.sh) | `>= 1.3` | Runtime & package manager |
-| [OpenRouter API Key](https://openrouter.ai/keys) | — | Free tier available |
-| Telegram Bot Token | — | Optional — for Telegram mode |
-| [Firecrawl API Key](https://firecrawl.dev) | — | Optional — enables web search in Plan/Ask modes |
+| [Node.js](https://nodejs.org) or [Bun](https://bun.sh) | `Node >= 20` / `Bun >= 1.1` | Node-compatible production bundle (`dist/index.js`) |
+| [OpenRouter API Key](https://openrouter.ai/keys) | — | Configured interactively during First-Time Setup |
+| Telegram Bot Token | — | Optional — configure anytime in Setup or Settings |
 
 ---
 
 ## 📦 Installation
 
-### 1. Clone the repository
+### Option 1: Production Install via npm (Recommended)
+
+```bash
+npm install -g inspectra
+inspectra
+```
+
+On first launch, the **First-Time Setup Wizard** will prompt you cleanly for your OpenRouter API key, Hercules MVS TK5 host/ports (`3505`, `8038`, `3270`), Assignment Mode timeout budget, and optional Telegram credentials, saving them persistently to `~/.inspectra/config.json`.
+
+### Option 2: From Source (Bun / Dev)
 
 ```bash
 git clone https://github.com/Sarthak-Jadhav-Dev/Inspectra.git
-cd Inspectra
-```
-
-### 2. Install dependencies
-
-```bash
+cd Inspectra/CLI-Tool
 bun install
-```
-
-### 3. Register as a global CLI command
-
-```bash
+bun run build
 bun link
 ```
 
-> This registers the `inspectra` command globally on your system. You only need to do this once.
-
 ---
 
-## 🔧 Configuration
+## 🔧 Configuration & Settings
 
-Create a `.env` file in the project root:
+Inspectra manages persistent configuration in `~/.inspectra/config.json` (and central VSAM execution data in `~/.inspectra/data` when run globally, or `./data` inside the dev repo).
 
-```env
-# ─── Required ───────────────────────────────────────────
-# Your OpenRouter API key (https://openrouter.ai/keys)
-api_Key=your_openrouter_api_key_here
+You can edit your API keys, models, Hercules TK5 connection ports, Assignment timeout limits, or Telegram credentials at any time via:
+- Choosing **`⚙️ Settings`** inside the CLI or startup menu
+- Running **`inspectra settings`** directly from your terminal
+- Re-running the setup wizard with **`inspectra setup`**
 
-# The model to use (defaults to free tier if not set)
-# Examples: "anthropic/claude-3.5-sonnet", "google/gemini-pro", "openrouter/free"
-default_mode=openrouter/auto
-
-# ─── Telegram Mode (Optional) ────────────────────────────
-# Get a bot token from @BotFather on Telegram
-TELEGRAM_BOT_TOKEN=your_telegram_bot_token_here
-
-# Your Telegram numeric user/chat ID (only this ID can use the bot)
-TELEGRAM_OWNER_ID=your_telegram_chat_id_here
-
-# ─── Web Search (Optional) ───────────────────────────────
-# Enables web_search / web_crawl tools in Plan and Ask modes
-# Get a key from https://firecrawl.dev
-FIRECRAWL_API_KEY=your_firecrawl_api_key_here
-```
-
-> **How to get your Telegram Chat ID:** Message [@userinfobot](https://t.me/userinfobot) on Telegram and it will reply with your numeric ID.
+> Environment variables or a local `.env` file (`OPENROUTER_API_KEY` / `api_Key`, `TK5_HOST`, `TK5_CARD_READER_PORT`, `TK5_HTTP_PORT`, `TK5_TN3270_PORT`, `ASSIGNMENT_TIMEOUT_MS`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID`) are also supported seamlessly.
 
 ---
 
@@ -212,10 +217,11 @@ FIRECRAWL_API_KEY=your_firecrawl_api_key_here
 ### Start Inspectra
 
 ```bash
-inspectra wakeup
+inspectra          # Launches startup experience & First-Time Setup
+inspectra settings # Opens API Keys & MVS TK5 Connection Manager
+inspectra setup    # Re-runs First-Time Setup Wizard
+inspectra telegram # Starts Telegram bot remote control
 ```
-
-You'll see the interactive startup screen and can choose between **CLI Mode** and **Telegram Mode**.
 
 ---
 
@@ -227,14 +233,20 @@ After selecting **CLI**, you get an interactive menu:
 ? What do you want to do?
   ❯ 🔍 Ask       - read-only Q&A about codebase
     📊 Stats     - OpenRouter API key usage
-    🖥️ Mainframe - codebase & assignment audit via Hercules TK5
-    ❌ Exit
+    🖥️ Mainframe - Codebase, Assignment Audit & VSAM DB
+    ⚙️ Settings  - API keys, MVS TK5 ports, timeouts & Telegram
+    🚪 Exit
 ```
 
 #### 🖥️ Mainframe Mode (Sub-Modes)
 When selecting **Mainframe**, choose between:
 1. **`🖥️ Codebase Audit`**: Audits a repository folder. Scans 40+ technologies, runs an AI authenticity pass (genuine vs. pseudo usage), serializes into 80-byte FB card records, and streams through the Hercules TK5 MVS batch pipeline (JCL SORT, COBOL match-merge, REXX deduplication, Step 4 Integrity).
-2. **`📋 Assignment Audit`**: Evaluates a student assignment submission (`.pdf` or `.docx`). Renders pages via `@napi-rs/canvas`, extracts code from terminal/IDE screenshots using AI Vision OCR, runs student `Z_ID` consistency checks across all pages, evaluates code against the problem statement, and generates a 5-section boxed report.
+2. **`📋 Assignment Audit`**: Evaluates a student assignment submission (`.pdf` or `.docx`) under a configurable fixed time limit (default `90s`). Uses single-pass PDF extraction & compact JPEG compression via `@napi-rs/canvas`, concurrent Vision OCR with fast error short-circuiting, student `Z_ID` checks, static heuristic fallback if offline/timed out, and guaranteed report generation + clean exit if the time budget expires.
+3. **`🗄️ Database / VSAM History`**: Browses, inspects, and queries the persistent execution history stored in the VSAM database and synchronized to Hercules TK5.
+   - **Browse Execution History**: View past runs with color-coded status badges (`PASS`/`SIMU`/`FAIL`), Julian timestamps (`YY.DDD`), grades (`[A+]`), score percentages, and condition codes (`RC=0000`).
+   - **Filter & Query Records**: Search runs by Execution Type, Status, Student Z_ID, or Keyword.
+   - **Deep Record Inspection**: Multi-card dashboard rendering Execution Overview, Pipeline Telemetry, Detailed Metrics, and Physical 160-byte VSAM record layout with offset breakdown.
+   - **Export History**: Export records to JSON, fixed-width VSAM `.dat`, or CSV.
 
 #### 🔍 Ask Mode
 ```
@@ -250,13 +262,19 @@ Inspect real-time OpenRouter token usage, credit balance, and API expenditures.
 
 ### Telegram Mode
 
-Start `bun run index.ts wakeup`, select **Telegram**, and the bot comes online for remote auditing and notifications:
+Run `inspectra telegram` or choose **Telegram** from the startup menu (exit cleanly anytime via `Ctrl+C` or typing `exit`):
 
 | Command | Description |
 |---------|-------------|
-| `/start` | Shows the welcome message & instructions |
-| `/audit` | Triggers a mainframe audit on the workspace |
+| `/start` | Shows the welcome message & commands |
+| `/audit [path]` | Runs Mainframe Codebase Audit & saves to VSAM DB |
+| `/assignment [path]` | Audits uploaded `.pdf`/`.docx` or path under configured timeout & sends `.txt` report |
+| `/history [filter\|key]` | Browses, filters & inspects VSAM execution database records |
+| `/status` | Views MVS TK5 ports, live reachability, AI config & DB count |
 | `/ask <question>` | Asks a question about the codebase |
+| `/stats` | Checks OpenRouter API key usage & credits |
+| `/dir` | Views current/last audit directory |
+| `/cancel` | Cancels an active prompt |
 
 > **Security:** Only messages from `TELEGRAM_OWNER_ID` are processed. All other users are silently ignored.
 
@@ -266,11 +284,18 @@ Start `bun run index.ts wakeup`, select **Telegram**, and the bot comes online f
 
 ```
 CLI-Tool/
-├── index.ts                    # CLI entry point (Commander)
-├── .env                        # OpenRouter & Telegram secrets
+├── index.ts                    # Node & Bun CLI entry point (Commander)
+├── package.json                # npm-ready package manifest (bin -> dist/index.js)
+├── dist/                       # Compiled Node.js production bundle
+├── config/
+│   └── settings.ts             # First-time Setup Wizard, ~/.inspectra/config.json & Settings UI
+│
+├── data/                       # Persistent database store (uses ~/.inspectra/data globally)
+│   ├── mainframe-vsam-history.json # Structured telemetry JSON store
+│   └── HERC01.AUDIT.HIST.KSDS.dat  # Physical 160-byte fixed-width VSAM records
 │
 ├── ai/
-│   ├── ai.config.ts            # OpenRouter model config
+│   ├── ai.config.ts            # OpenRouter model & live config resolver
 │   └── index.ts
 │
 ├── terminal_ui/
@@ -279,7 +304,7 @@ CLI-Tool/
 │   └── terminal_md.ts          # Markdown renderer for terminal
 │
 └── modes/
-    ├── cli.ts                  # CLI mode menu loop
+    ├── cli.ts                  # CLI mode menu loop (Ask, Stats, Mainframe, Settings)
     │
     ├── mainframe/              # Mainframe batch auditor engine
     │   ├── assignment/         # 📋 Student Assignment Audit Engine
@@ -289,6 +314,13 @@ CLI-Tool/
     │   │   ├── orchestrator.ts    # Assignment mode pipeline orchestrator
     │   │   ├── report-builder.ts  # 5-section boxed report generator & export
     │   │   └── types.ts           # Types & schemas
+    │   ├── database/           # 🗄️ VSAM Database & Execution History Engine
+    │   │   ├── index.ts        # Module exports
+    │   │   ├── types.ts        # Database records & query filter schemas
+    │   │   ├── viewer.ts       # Interactive database browser, filters & export
+    │   │   ├── vsam-jcl.ts     # IDCAMS & upload JCL templates
+    │   │   ├── vsam-serializer.ts # 160-byte fixed-width record serializer
+    │   │   └── vsam-storage.ts # Storage manager & Hercules TK5 sync driver
     │   ├── flat-file-writer.ts # 80-byte card serializer (RECFM=FB)
     │   ├── hercules-client.ts  # Hercules TCP 3505 & HTTP 8038 driver
     │   ├── jcl-templates.ts    # JCL generator (SORT, COBOL, REXX, Integrity)
@@ -306,6 +338,37 @@ CLI-Tool/
     └── telegram/
         └── index.ts            # Telegram bot integration
 ```
+
+---
+
+## 🗄️ VSAM Record Architecture (160 Bytes Fixed, RECFM=FB, LRECL=160)
+
+Every execution audit (both Codebase and Assignment) is automatically saved into a fixed-width 160-byte layout mirroring MVS VSAM Key-Sequenced Data Set (KSDS) specifications:
+
+```text
+  0       28   32      40      48      56  60   64      72      80                  120                 140    160
+  ├────────┼────┼───────┼───────┼───────┼───┼────┼───────┼───────┼───────────────────┼───────────────────┼──────┤
+  │VSAM_KEY│TYPE│JULIAN │ TIME  │RETCODE│GRD│SCOR│REC_CNT│STATUS │    TARGET_NAME    │    SCOPE_OR_ZID   │RESRVD│
+  ├────────┼────┼───────┼───────┼───────┼───┼────┼───────┼───────┼───────────────────┼───────────────────┼──────┤
+  │AS-...  │ASGN│26.299 │15:24:57│RC=0000│A  │0085│0000004│PASS   │TYCS-E-SARTHAK_... │12413357           │      │
+  │CP-...  │CODE│26.299 │10:42:56│RC=0000│B  │0075│0000026│PASS   │CLI-Tool           │Entire Project     │      │
+  └────────┴────┴───────┴───────┴───────┴───┴────┴───────┴───────┴───────────────────┴───────────────────┴──────┘
+```
+
+| Field Name | Offset | Length | Description |
+| :--- | :---: | :---: | :--- |
+| **`VSAM_KEY`** | `0–27` | 28 bytes | Unique primary key (`TYPE-YYYYMMDD-HHMMSS-XXXXXXXX`) |
+| **`EXEC_TYPE`** | `28–31` | 4 bytes | `CODE` (Codebase Project) or `ASGN` (Assignment) |
+| **`JULIAN_DATE`** | `32–39` | 8 bytes | MVS Julian date format `YY.DDD` (e.g. `26.299`) |
+| **`TIME`** | `40–47` | 8 bytes | Wall clock timestamp `HH:MM:SS` |
+| **`RETCODE`** | `48–55` | 8 bytes | Final pipeline condition code (`RC=0000` or `RC=0012`) |
+| **`GRADE`** | `56–59` | 4 bytes | Calculated letter grade (`A+`, `A`, `B`, `C`, `D`, `F`) |
+| **`SCORE`** | `60–63` | 4 bytes | 4-digit zero-padded percentage score (`0000`–`0100`) |
+| **`REC_COUNT`** | `64–71` | 8 bytes | 8-digit zero-padded records/blocks count |
+| **`STATUS`** | `72–79` | 8 bytes | `PASS`, `SIMULATED`, or `FAIL` |
+| **`TARGET_NAME`** | `80–119` | 40 bytes | Normalized repository or document name |
+| **`SCOPE_OR_ZID`** | `120–139` | 20 bytes | Student Z_ID or audit scope path |
+| **`RESERVED`** | `140–159` | 20 bytes | Spaces ensuring 160-byte record alignment |
 
 ---
 

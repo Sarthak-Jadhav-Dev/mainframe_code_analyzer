@@ -129,6 +129,14 @@ export async function runAsk(
         tools,
     });
 
-    const { text } = await agent.generate({ prompt: question });
-    await replyMd(ctx, text || "No answer generated.");
+    try {
+        const { text } = await agent.generate({
+            prompt: question,
+            timeout: 45_000,
+            abortSignal: AbortSignal.timeout(45_000),
+        });
+        await replyMd(ctx, text || "No answer generated.");
+    } catch (err) {
+        await ctx.reply(`⚠ Ask failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
 }

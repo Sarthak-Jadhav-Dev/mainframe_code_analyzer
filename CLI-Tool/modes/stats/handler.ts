@@ -1,5 +1,6 @@
 import { OpenRouter } from "@openrouter/sdk";
 import chalk from "chalk";
+import { getConfig } from "../../config/settings.ts";
 
 const CYAN   = chalk.hex("#00d4ff");
 const PURPLE = chalk.hex("#a855f7");
@@ -30,9 +31,11 @@ export async function fetchKeyData(apiKey: string): Promise<KeyStatsInfo | null>
         const [authRes, credRes] = await Promise.all([
             fetch("https://openrouter.ai/api/v1/auth/key", {
                 headers: { Authorization: `Bearer ${apiKey}` },
+                signal: AbortSignal.timeout(8000),
             }),
             fetch("https://openrouter.ai/api/v1/credits", {
                 headers: { Authorization: `Bearer ${apiKey}` },
+                signal: AbortSignal.timeout(8000),
             }),
         ]);
 
@@ -59,8 +62,14 @@ export async function fetchKeyData(apiKey: string): Promise<KeyStatsInfo | null>
 }
 
 export async function listApiKeys(): Promise<void> {
-    const activeKey = process.env.api_Key || process.env.OPENROUTER_API_KEY || "";
-    const mgtKey = process.env.management_key || "";
+    const cfg = getConfig();
+    const activeKey = cfg.openRouterApiKey || process.env.api_Key || process.env.OPENROUTER_API_KEY || "";
+    const mgtKey = cfg.openRouterManagementKey || process.env.management_key || "";
+
+    if (!activeKey && !mgtKey) {
+        console.log(YELLOW("\n  ⚠ No OpenRouter API key configured. Use Settings to add your key.\n"));
+        return;
+    }
 
     console.log();
     console.log(PURPLE.bold("  ╔════════════════════════════════════════════════════════════╗"));

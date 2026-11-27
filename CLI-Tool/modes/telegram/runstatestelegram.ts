@@ -1,5 +1,6 @@
 import { OpenRouter } from "@openrouter/sdk";
 import { fetchKeyData } from "../stats/handler";
+import { getConfig } from "../../config/settings.ts";
 
 function formatMoney(val: unknown): string {
     const n = Number(val ?? 0);
@@ -7,8 +8,9 @@ function formatMoney(val: unknown): string {
 }
 
 export async function listApiKeys(ctx: { reply: (t: string, o?: object) => Promise<unknown> }) {
-    const activeKey = process.env.api_Key || process.env.OPENROUTER_API_KEY || "";
-    const mgtKey = process.env.management_key || "";
+    const cfg = getConfig();
+    const activeKey = cfg.openRouterApiKey || process.env.api_Key || process.env.OPENROUTER_API_KEY || "";
+    const mgtKey = cfg.openRouterManagementKey || process.env.management_key || "";
 
     const lines: string[] = [];
     lines.push("<b>📊 OpenRouter Account & API Key Stats</b>\n");
@@ -31,6 +33,8 @@ export async function listApiKeys(ctx: { reply: (t: string, o?: object) => Promi
             lines.push(`• <b>This Week:</b> <code>${formatMoney(info.usageWeekly)}</code>`);
             lines.push(`• <b>This Month:</b> <code>${formatMoney(info.usageMonthly)}</code>`);
             lines.push(`• <b>All-Time:</b> <code>${formatMoney(info.usage)}</code>\n`);
+        } else {
+            lines.push("<i>⚠ Unable to fetch key telemetry from OpenRouter (check API key or network).</i>\n");
         }
     }
 
@@ -53,8 +57,8 @@ export async function listApiKeys(ctx: { reply: (t: string, o?: object) => Promi
         }
     }
 
-    if (lines.length <= 1) {
-        lines.push("<i>⚠ No OpenRouter API key found in configuration.</i>");
+    if (!activeKey && !mgtKey) {
+        lines.push("<i>⚠ No OpenRouter API key configured. Run <code>inspectra settings</code> to add one.</i>");
     }
 
     await ctx.reply(lines.join("\n"), {

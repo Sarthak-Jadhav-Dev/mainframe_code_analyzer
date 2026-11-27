@@ -35,6 +35,8 @@ export const ICONS = isModernTerminal
           warn: "⚠",
           error: "✗",
           dash: "-",
+          settings: "⚙️ ",
+          telegram: "📱",
       }
     : {
           mainframe: "[HOST] ",
@@ -51,4 +53,6 @@ export const ICONS = isModernTerminal
           warn: "[!]",
           error: "[X]",
           dash: "-",
+          settings: "[CFG] ",
+          telegram: "[TG]  ",
       };

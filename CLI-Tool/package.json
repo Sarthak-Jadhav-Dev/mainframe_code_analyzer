@@ -1,27 +1,50 @@
 {
   "name": "inspectra",
-  "module": "index.ts",
+  "version": "1.0.0",
+  "description": "AI-powered Mainframe Codebase & Assignment Auditor with Hercules MVS TK5, VSAM history, and Telegram integration",
+  "license": "MIT",
   "type": "module",
-  "private": true,
+  "main": "./dist/index.js",
   "bin": {
-    "inspectra": "./index.ts"
+    "inspectra": "./dist/index.js"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "package.json"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "mainframe",
+    "cobol",
+    "jcl",
+    "rexx",
+    "hercules",
+    "tk5",
+    "vsam",
+    "code-auditor",
+    "cli",
+    "telegram"
+  ],
   "scripts": {
     "start": "bun run index.ts wakeup",
-    "wakeup": "bun run index.ts wakeup"
+    "wakeup": "bun run index.ts wakeup",
+    "dev": "bun run index.ts",
+    "build": "bun build ./index.ts --outdir dist --target=node --packages=external",
+    "typecheck": "bun x tsc --noEmit",
+    "prepublishOnly": "bun run typecheck && bun run build"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@types/pdfkit": "^0.17.6",
     "tsx": "^4.23.15"
   },
   "peerDependencies": {
     "typescript": "^5"
   },
   "dependencies": {
-    "@clack/core": "^1.4.0",
     "@clack/prompts": "^1.5.0",
-    "@mendable/firecrawl-js": "^4.25.2",
     "@napi-rs/canvas": "^1.0.13",
     "@openrouter/ai-sdk-provider": "^2.9.0",
     "@openrouter/sdk": "^0.12.79",
@@ -33,14 +56,13 @@
     "ai": "^6.0.193",
     "chalk": "^5.6.2",
     "commander": "^15.0.0",
-    "diff": "^9.0.0",
     "figlet": "^1.11.0",
     "mammoth": "^1.13.0",
     "marked": "^18.0.4",
     "marked-terminal": "^7.3.0",
     "pdf-parse": "^2.4.5",
     "pdfjs-dist": "^6.4.299",
-    "pdfkit": "^0.20.2",
-    "telegraf": "^4.16.3"
+    "telegraf": "^4.16.3",
+    "zod": "^3.25.0"
   }
 }

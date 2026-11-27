@@ -1,5 +1,120 @@
 [
   {
+    "executionType": "ASSIGNMENT",
+    "targetName": "TYCS-E-Sarthak_Jadhav-MFT-Assignment-4(In-Stream-PROC).docx",
+    "targetPath": "C:\\Users\\User\\Desktop\\Coding Files\\College Work\\SEM5\\MainFrames\\Assignments\\TYCS-E-Sarthak_Jadhav-MFT-Assignment-4(In-Stream-PROC).docx",
+    "scopeOrZId": "12413357",
+    "verdict": "PARTIALLY_COMPLETED",
+    "grade": "C",
+    "primaryScore": 60,
+    "recordCount": 3,
+    "returnCode": "RC=0000",
+    "status": "PASS",
+    "mode": "HERCULES_TK5",
+    "telemetry": {
+      "jobNames": {
+        "clean": "ATCL8081",
+        "upload": "ATUP8081",
+        "sort": "ATSO8081",
+        "cobol": "ATCO8081",
+        "rexx": "ATRX8081",
+        "integrity": "ATIT8081"
+      },
+      "datasetNames": {
+        "input": "HERC01.AUDIT.INPUT.D8081",
+        "sorted": "HERC01.AUDIT.SORTED.D8081",
+        "cobolOut": "HERC01.AUDIT.COBOL.D8081",
+        "rexxOut": "HERC01.AUDIT.REXX.D8081",
+        "final": "HERC01.AUDIT.FINAL.D8081"
+      },
+      "stages": [
+        {
+          "stage": "[STAGE 0] Upload to MVS",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Assignment records uploaded"
+        },
+        {
+          "stage": "[STAGE 1] JCL SORT (by LANG_NAME)",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Sorted by language name"
+        },
+        {
+          "stage": "[STAGE 2] COBOL Match-Merge",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Language matched against TECHREF"
+        },
+        {
+          "stage": "[STAGE 3] REXX Deduplication",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Duplicate code blocks pruned"
+        },
+        {
+          "stage": "[STAGE 4] Integrity Check",
+          "returnCode": "0000",
+          "status": "PASS",
+          "details": "Record counts verified"
+        }
+      ],
+      "integrityVerified": true,
+      "isFailureTest": false
+    },
+    "assignmentDetails": {
+      "fileType": "docx",
+      "pageCount": 1,
+      "problemStatement": "Check assignment",
+      "detectedZIds": [
+        "12413357"
+      ],
+      "zIdConsistent": true,
+      "requirementsMet": 2,
+      "requirementsTotal": 4,
+      "totalCodeBlocks": 3,
+      "textBlocks": 0,
+      "ocrBlocks": 4,
+      "overallOptimizationGrade": "C",
+      "suggestions": [
+        "Fix PROC definition syntax: use 'MYPROC PROC DSN=default.value' format, ensure PEND is not commented, and place PROC definition before any EXEC statements that call it.",
+        "Ensure consistency between PROC parameter names (e.g., DSN) and DD statement references (&DSN). In Code Block 1, parameter was &FILE1 but DD used &DSN.",
+        "Implement COND parameter logic correctly as attempted in Code Block 1. Reference step names properly (e.g., COND=(0,NE,CALL01.STEP1)). Ensure called PROC steps have matching step names.",
+        "Use DISP=(NEW,CATLG,DELETE) instead of DISP=(NEW,DELETE) to retain datasets after successful completion, as correctly shown in Code Block 3.",
+        "Submit a single, complete JCL stream that includes: JOB card, PROC definition with symbolic parameters, PEND, and multiple EXEC PROC calls with different parameter values and conditional logic."
+      ],
+      "codeBlocks": [
+        {
+          "label": "BLOCK_1",
+          "language": "JCL",
+          "source": "ocr",
+          "lines": 15,
+          "hash": "3767C076"
+        },
+        {
+          "label": "BLOCK_2",
+          "language": "Unknown",
+          "source": "ocr",
+          "lines": 1,
+          "hash": "58D52239"
+        },
+        {
+          "label": "BLOCK_3",
+          "language": "JCL",
+          "source": "ocr",
+          "lines": 11,
+          "hash": "BB2369B5"
+        }
+      ]
+    },
+    "reportContent": "\n══════════════════════════════════════════════════════════════════════\n  MAINFRAME ASSIGNMENT AUDITOR — ASSIGNMENT EVALUATION REPORT\n══════════════════════════════════════════════════════════════════════\n  Document       : TYCS-E-Sarthak_Jadhav-MFT-Assignment-4(In-Stream-PROC).docx\n  File Type      : DOCX\n  Pages          : 1\n  Code Blocks    : 3\n  Z_IDs Detected : 12413357\n  Audit Time     : 2026-10-28T05:05:43.352Z\n  Problem Stmt   : Check assignment\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 1: ASSIGNMENT COMPLETION STATUS                        │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   Verdict             : ⚠ PARTIALLY COMPLETED                    │\n  │   Problem Match       : 60%                                      │\n  │   Plagiarism Check    : 10%                                      │\n  │   Requirements Met    : 2 / 4                                    │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 2: STUDENT ID / Z_ID CONSISTENCY CHECK                 │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   Identities Detected : 12413357                                 │\n  │   Consistency         : ✓ CONSISTENT                             │\n  │   Details             : All pages reference the same student ... │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 3: CODE OPTIMIZATION ANALYSIS                          │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   Overall Grade       : C                                        │\n  │   Code Blocks Analyzed: 2                                        │\n  │                                                                  │\n  │     [Block 1] JCL                                                │\n  │       Grade           : D                                        │\n  │       Time Complexity : N/A                                      │\n  │       Space Complexity: N/A                                      │\n  │       Code Smells     : 5                                        │\n  │       ⚠ PROC definition missing PROC keyword and has incorrec... │\n  │       ⚠ Symbolic parameter mismatch: PROC uses &FILE1 but DD ... │\n  │                                                                  │\n  │     [Block 3] JCL                                                │\n  │       Grade           : B                                        │\n  │       Time Complexity : N/A                                      │\n  │       Space Complexity: N/A                                      │\n  │       Code Smells     : 2                                        │\n  │       ⚠ Only single PROC invocation demonstrated; assignment ... │\n  │       ⚠ Missing conditional execution (COND parameter) logic ... │\n  │                                                                  │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 4: SUGGESTIONS FOR IMPROVEMENT                         │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   1. [✗HIGH  ] [JCL Syntax & Structure]                          │\n  │      Fix PROC definition syntax: use 'MYPROC PROC DSN=default.v  │\n  │      alue' format, ensure PEND is not commented, and place PROC  │\n  │       definition before any EXEC statements that call it.        │\n  │                                                                  │\n  │   2. [✗HIGH  ] [Symbolic Parameters]                             │\n  │      Ensure consistency between PROC parameter names (e.g., DSN  │\n  │      ) and DD statement references (&DSN). In Code Block 1, par  │\n  │      ameter was &FILE1 but DD used &DSN.                         │\n  │                                                                  │\n  │   3. [⚠MED   ] [Conditional Execution]                           │\n  │      Implement COND parameter logic correctly as attempted in C  │\n  │      ode Block 1. Reference step names properly (e.g., COND=(0,  │\n  │      NE,CALL01.STEP1)). Ensure called PROC steps have matching   │\n  │      step names.                                                 │\n  │                                                                  │\n  │   4. [⚠MED   ] [Dataset Disposition]                             │\n  │      Use DISP=(NEW,CATLG,DELETE) instead of DISP=(NEW,DELETE) t  │\n  │      o retain datasets after successful completion, as correctl  │\n  │      y shown in Code Block 3.                                    │\n  │                                                                  │\n  │   5. [✓LOW   ] [Code Organization]                               │\n  │      Submit a single, complete JCL stream that includes: JOB ca  │\n  │      rd, PROC definition with symbolic parameters, PEND, and mu  │\n  │      ltiple EXEC PROC calls with different parameter values and  │\n  │       conditional logic.                                         │\n  │                                                                  │\n  └──────────────────────────────────────────────────────────────────┘\n\n  ┌──────────────────────────────────────────────────────────────────┐\n  │   SECTION 5: MAINFRAME PIPELINE VERIFICATION (TK5)               │\n  ├──────────────────────────────────────────────────────────────────┤\n  │   [STAGE 0] Upload to MVS         : RC=0000 ✓ PASS               │\n  │   [STAGE 1] JCL SORT (by LANG_NAME): RC=0000 ✓ PASS              │\n  │   [STAGE 2] COBOL Match-Merge     : RC=0000 ✓ PASS               │\n  │   [STAGE 3] REXX Deduplication    : RC=0000 ✓ PASS               │\n  │   [STAGE 4] Integrity Check       : RC=0000 ✓ PASS               │\n  │                                                                  │\n  │   Duplicate Blocks Detected : 0                                  │\n  │   Integrity Verified        : ✓ YES                              │\n  └──────────────────────────────────────────────────────────────────┘\n\n══════════════════════════════════════════════════════════════════════\n  END OF ASSIGNMENT AUDIT REPORT\n══════════════════════════════════════════════════════════════════════\n",
+    "id": "AS-20261028-103543-63858893 ",
+    "timestamp": "2026-10-28T05:05:43.484Z",
+    "julianDate": "26.301",
+    "formattedTime": "10:35:43",
+    "vsamRecord": "AS-20261028-103543-63858893 ASGN26.301  10:35:43RC=0000 C   006000000003PASS    TYCS-E-SARTHAK_JADHAV-MFT-ASSIGNMENT-4_I12413357                                "
+  },
+  {
     "id": "AS-20261026-152457-42571784 ",
     "executionType": "ASSIGNMENT",
     "timestamp": "2026-10-26T09:54:57.741Z",

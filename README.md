@@ -11,6 +11,7 @@
 [![Hercules TK5](https://img.shields.io/badge/Emulator-Hercules%20TK5%20(Ports%203505%2C%208038)-00599C?style=for-the-badge&logo=serverfault&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Documentation/HERCULES_PORTS_GUIDE.md)
 [![COBOL](https://img.shields.io/badge/Core-COBOL%2074%2F85-darkblue?style=for-the-badge&logo=gnubash&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/AUDCOBOL.cbl)
 [![REXX](https://img.shields.io/badge/Scripting-TSO%2FE%20REXX-purple?style=for-the-badge)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/AUDRXXX.rexx)
+[![VSAM](https://img.shields.io/badge/Storage-VSAM%20KSDS%20(LRECL=160)-orange?style=for-the-badge&logo=databricks&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/CLI-Tool/modes/mainframe/database/vsam-serializer.ts)
 [![AI Vision OCR](https://img.shields.io/badge/Vision%20AI-Screenshot%20OCR-8A2BE2?style=for-the-badge&logo=openai&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Documentation/assignment_mode_plan.md)
 [![Document Audit](https://img.shields.io/badge/Audit-PDF%20%26%20DOCX-darkgreen?style=for-the-badge&logo=adobeacrobatreader&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/CLI-Tool/modes/mainframe/assignment/orchestrator.ts)
 [![Bun](https://img.shields.io/badge/Runtime-Bun%20v1.1+-black?style=for-the-badge&logo=bun&logoColor=white)](https://bun.sh)
@@ -25,6 +26,9 @@
  ║                                                                       │                       ║
  ║                                                                       ▼                       ║
  ║  [06] REPORT RETRIEVAL (5-SEC / ENHANCED) ◄── [05] TK5 MVS BATCH ◄── [04] TCP PORT 3505      ║
+ ║                         │                                                                     ║
+ ║                         ▼                                                                     ║
+ ║  [TRACK C] VSAM DATABASE & TELEMETRY ENGINE ──► HERC01.AUDIT.HIST.DATA (160-BYTE KSDS)        ║
  ╚═══════════════════════════════════════════════════════════════════════════════════════════════╝
 ```
 
@@ -34,7 +38,7 @@
 
 ## 🌌 Overview
 
-The **Mainframe Codebase Auditor** is a hybrid enterprise system coupling modern agentic developer tooling with enterprise mainframe batch architecture. It provides two operational auditing engines:
+The **Mainframe Codebase Auditor** is a hybrid enterprise system coupling modern agentic developer tooling with enterprise mainframe batch architecture. It provides three operational auditing and telemetry engines:
 
 1. **📁 Track A: Codebase Audit**  
    Inspects any target repository, scans 40+ technology signatures via fast AST/regex analysis, validates genuine vs. pseudo framework usage with an AI pass, serializes metadata into strict **80-byte fixed-width (FB) card records**, and executes an authentic 4-stage **IBM MVS 3.8j / Hercules TK5** batch pipeline (**JCL SORT → COBOL Match-Merge → REXX Stem Deduplication → IBM SORT & Count Integrity**).
@@ -42,7 +46,10 @@ The **Mainframe Codebase Auditor** is a hybrid enterprise system coupling modern
 2. **📋 Track B: Student Assignment Audit**  
    Evaluates student assignment submissions submitted as **PDF** or **DOCX** documents. Solves the critical real-world problem where students embed screenshots of terminal outputs or IDEs rather than selectable text. By rendering PDF pages to high-res images via `@napi-rs/canvas` and unpacking embedded media via `adm-zip`, it passes images to an **AI Vision OCR** model to extract code, runs student **Z_ID consistency checks** across pages, grades code optimization & smells against the instructor's problem statement, formats code blocks into 80-byte FB records for TK5 verification, and compiles a comprehensive **5-Section Boxed Audit Report**.
 
-> **Zero-Decorations Guarantee**: JCL condition codes, COBOL two-file sequential match-merge, and REXX stem hash-tables are executed for real system integrity verification—not ornamental wrappers.
+3. **🗄️ Track C: VSAM Database & Execution Telemetry Engine**  
+   Persists detailed historical audit telemetry for every Codebase and Assignment execution. Features a dual-persistence architecture combining local structured JSON with physical **160-byte fixed-width (FB) VSAM KSDS records** synchronized directly to Hercules TK5 dataset `HERC01.AUDIT.HIST.DATA` on DASD volume `WORK01`. Offers an interactive terminal console with dynamic query filtering (by Type, Status, Z_ID, or Keyword), deep inspection of live MVS condition codes and JCL steps, and multi-format exports (JSON, physical VSAM `.dat`, CSV).
+
+> **Zero-Decorations Guarantee**: JCL condition codes, COBOL two-file sequential match-merge, REXX stem hash-tables, and VSAM dataset allocations are executed for real system integrity verification—not ornamental wrappers.
 
 ---
 
@@ -86,30 +93,38 @@ flowchart TD
         Syslog --> TG["📱 Telegram Bot (/audit)"]
     end
 
+    subgraph Storage ["🗄️ Track C: VSAM Database & Telemetry Engine"]
+        Syslog --> Sync["💾 Dual-Storage Manager<br/>(JSON + 160-Byte VSAM Serializer)"]
+        Sync --> LocalKSDS[("📄 HERC01.AUDIT.HIST.KSDS.dat<br/>Local 160-Byte FB Mirror")]
+        Sync --> MVS_VSAM[("🏛️ HERC01.AUDIT.HIST.DATA<br/>Hercules TK5 DASD: WORK01")]
+        Sync --> VSAM_UI["🔍 Interactive Database Viewer<br/>(Filter, Inspect & Export JSON/VSAM/CSV)"]
+    end
+
     style PreprocessingA fill:#111827,stroke:#3b82f6,stroke-width:2px,color:#fff
     style PreprocessingB fill:#1e1b4b,stroke:#8b5cf6,stroke-width:2px,color:#fff
     style Mainframe fill:#0f172a,stroke:#06b6d4,stroke-width:2px,color:#fff
     style Ingestion fill:#14291f,stroke:#10b981,stroke-width:2px,color:#fff
+    style Storage fill:#2d1537,stroke:#ec4899,stroke-width:2px,color:#fff
 ```
 
 ---
 
 ## 🎯 The Four Mandatory Course Requirements
 
-| Requirement | Mainframe Tech | Implementation File | Architectural Role & Genuine Strength |
+| Requirement | Mainframe Tech | Implementation Asset | Architectural Role & Genuine Strength |
 | :---: | :---: | :---: | :--- |
-| **Requirement 1** | **JCL SORT** | [`STEP1_SORT.jcl`](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/STEP1_SORT.jcl) | Sorts raw flat-file records by `TECH_NAME` (cols 41–50) and `FILE_PATH` (cols 1–40) to prepare aligned input streams for sequential matching. |
+| **Requirement 1** | **JCL SORT** | [`jcl-templates.ts`](file:///d:/Projects_Extended/Mainframe-Mega-Project/CLI-Tool/modes/mainframe/jcl-templates.ts) (`PGM=SORT`) | Dynamically generates TK5 JCL to sort flat-file records by `TECH_NAME` (cols 41–50) and `FILE_PATH` (cols 1–40). |
 | **Requirement 2** | **COBOL Match-Merge** | [`AUDCOBOL.cbl`](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/AUDCOBOL.cbl) | Reads two sequential files (`AUDREC` and reference table `TECHREF`), executes match-merge logic, maps canonical tech categories, and records audit metrics. |
 | **Requirement 3** | **REXX Deduplication** | [`AUDRXXX.rexx`](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/AUDRXXX.rexx) | Utilizes associative stems (`seen_hash.hash`) on the 8-character `CONTENT_HASH` primary key to isolate and prune duplicate source files, followed by primary-key sort. |
-| **Requirement 4** | **IBM SORT Descending & Integrity Check** | [`STEP4_INTEGRITY_SUCCESS.jcl`](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/STEP4_INTEGRITY_SUCCESS.jcl)<br/>[`STEP4_INTEGRITY_FAILURE.jcl`](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/STEP4_INTEGRITY_FAILURE.jcl) | Copies and sorts records in descending order (`SORT FIELDS=(1,80,CH,D)`), verifies pre/post record counts via `AUDCOUNT.rexx`, and branches using JCL conditional execution (`COND=(0,NE)` keeps dataset, `COND=(0,EQ)` aborts and warns). **Tests both success & failure cases**. |
+| **Requirement 4** | **IBM SORT Descending & Integrity Check** | [`AUDCOUNT.rexx`](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/AUDCOUNT.rexx) + [`jcl-templates.ts`](file:///d:/Projects_Extended/Mainframe-Mega-Project/CLI-Tool/modes/mainframe/jcl-templates.ts) | Copies and sorts records in descending order (`SORT FIELDS=(1,80,CH,D)`), verifies pre/post record counts via `AUDCOUNT.rexx`, and branches using JCL conditional execution (`COND=(0,NE)` keeps dataset, `COND=(0,EQ)` aborts and warns). **Tests both success & failure cases**. |
 
 ---
 
-## 📜 80-Byte Fixed-Width Record Layouts (RECFM=FB, LRECL=80)
+## 📜 Fixed-Width Record Layouts (80-Byte Card & 160-Byte VSAM)
 
-Every record transmitted to MVS complies with standard 80-column punched card specifications across both audit tracks:
+Every record transmitted to MVS complies with standard punched card (80-byte) and VSAM KSDS (160-byte) fixed-width specifications across all three audit tracks:
 
-### Track A: Codebase Audit Record Layout
+### Track A: Codebase Audit Record Layout (RECFM=FB, LRECL=80)
 ```text
   1                                     41        51       59        69  73      80
   ├──────────────────────────────────────┼─────────┼────────┼─────────┼───┼───────┤
@@ -120,7 +135,7 @@ Every record transmitted to MVS complies with standard 80-column punched card sp
   └──────────────────────────────────────┴─────────┴────────┴─────────┴───┴───────┘
 ```
 
-### Track B: Assignment Audit Record Layout
+### Track B: Assignment Audit Record Layout (RECFM=FB, LRECL=80)
 ```text
   1                                     41        51       59        69  73      80
   ├──────────────────────────────────────┼─────────┼────────┼─────────┼───┼───────┤
@@ -136,6 +151,35 @@ Every record transmitted to MVS complies with standard 80-column punched card sp
 - **Cols 59–68 (`BLOCK_TYP`)**: Extraction provenance (`TEXT`, `OCR`, or `UNKNOWN`)
 - **Cols 69–72 (`CNT`)**: Total source line count (zero-padded 4 digits)
 - **Cols 73–80 (`RESRVD`)**: Reserved spacing ensuring strict 80-byte alignment
+
+### Track C: VSAM Audit & Execution History Record Layout (RECFM=FB, LRECL=160)
+
+Every execution audit (both Codebase and Assignment) is automatically saved into a fixed-width 160-byte layout mirroring MVS VSAM Key-Sequenced Data Set (KSDS) specifications and synchronized to `HERC01.AUDIT.HIST.DATA` on DASD volume `WORK01`:
+
+```text
+  0       28   32      40      48      56  60   64      72      80                  120                 140    160
+  ├────────┼────┼───────┼───────┼───────┼───┼────┼───────┼───────┼───────────────────┼───────────────────┼──────┤
+  │VSAM_KEY│TYPE│JULIAN │ TIME  │RETCODE│GRD│SCOR│REC_CNT│STATUS │    TARGET_NAME    │    SCOPE_OR_ZID   │RESRVD│
+  ├────────┼────┼───────┼───────┼───────┼───┼────┼───────┼───────┼───────────────────┼───────────────────┼──────┤
+  │AS-...  │ASGN│26.299 │15:24:57│RC=0000│A  │0085│0000004│PASS   │TYCS-E-SARTHAK_... │12413357           │      │
+  │CP-...  │CODE│26.299 │10:42:56│RC=0000│B  │0075│0000026│PASS   │CLI-Tool           │Entire Project     │      │
+  └────────┴────┴───────┴───────┴───────┴───┴────┴───────┴───────┴───────────────────┴───────────────────┴──────┘
+```
+
+| Field Name | Offset | Length | Description |
+| :--- | :---: | :---: | :--- |
+| **`VSAM_KEY`** | `0–27` | 28 bytes | Unique primary key (`TYPE-YYYYMMDD-HHMMSS-XXXXXXXX`) |
+| **`EXEC_TYPE`** | `28–31` | 4 bytes | `CODE` (Codebase Project) or `ASGN` (Assignment) |
+| **`JULIAN_DATE`** | `32–39` | 8 bytes | MVS Julian date format `YY.DDD` (e.g. `26.299`) |
+| **`TIME`** | `40–47` | 8 bytes | Wall clock timestamp `HH:MM:SS` |
+| **`RETCODE`** | `48–55` | 8 bytes | Final pipeline condition code (`RC=0000` or `RC=0012`) |
+| **`GRADE`** | `56–59` | 4 bytes | Calculated letter grade (`A+`, `A`, `B`, `C`, `D`, `F`) |
+| **`SCORE`** | `60–63` | 4 bytes | 4-digit zero-padded percentage score (`0000`–`0100`) |
+| **`REC_COUNT`** | `64–71` | 8 bytes | 8-digit zero-padded records/blocks count |
+| **`STATUS`** | `72–79` | 8 bytes | `PASS`, `SIMULATED`, or `FAIL` |
+| **`TARGET_NAME`** | `80–119` | 40 bytes | Normalized repository or document name |
+| **`SCOPE_OR_ZID`** | `120–139` | 20 bytes | Student Z_ID or audit scope path |
+| **`RESERVED`** | `140–159` | 20 bytes | Spaces ensuring strict 160-byte alignment |
 
 ---
 
@@ -222,39 +266,74 @@ The evaluation output is displayed in a structured terminal box and can be expor
 
 ---
 
+## 🗄️ VSAM Database & Execution History Mode
+
+The **Database / VSAM History Mode** provides an enterprise audit repository, live execution telemetry inspection, and mainframe storage synchronization for all historical runs across Track A (Codebase) and Track B (Assignment).
+
+### 💾 Dual-Persistence Storage Architecture
+1. **Local Structured JSON Repository**:
+   - Persisted at [`CLI-Tool/data/mainframe-vsam-history.json`](file:///d:/Projects_Extended/Mainframe-Mega-Project/CLI-Tool/data/mainframe-vsam-history.json).
+   - Captures rich audit payloads: AST tech signatures, genuine vs. pseudo classifications, per-page OCR code extractions, student Z_ID consistency logs, pedagogical grading, and exact step-by-step JCL return codes.
+2. **Physical 160-Byte Fixed-Width VSAM Mirror**:
+   - Persisted at [`CLI-Tool/data/HERC01.AUDIT.HIST.KSDS.dat`](file:///d:/Projects_Extended/Mainframe-Mega-Project/CLI-Tool/data/HERC01.AUDIT.HIST.KSDS.dat).
+   - Directly serializes all executions into 160-byte fixed-width records (`RECFM=FB, LRECL=160`) formatted with authentic MVS Julian timestamps (`YY.DDD`).
+3. **Live Hercules TK5 DASD Dataset Synchronization**:
+   - Direct JCL batch allocation and record streaming into `HERC01.AUDIT.HIST.DATA` on DASD volume `WORK01`.
+   - Captures live job execution timestamps and spool telemetry via Port 3505 socket and Port 8038 HTTP console.
+
+### 🔍 Interactive Terminal Viewer & Query Engine
+Access the database directly from the Mainframe mode selector:
+- **Browse All Audit Records**: Chronological scrollable overview with color-coded status badges (`PASS`, `SIMULATED`, `FAIL`), Julian dates, target names, and letter grades.
+- **Dynamic Filter & Query Engine**:
+  - Filter by Execution Type: `Codebase Audit` or `Assignment Audit`.
+  - Filter by Status: `PASS`, `FAIL`, or `SIMULATED`.
+  - Search by Student `Z_ID`: Instantly locate all assignment submissions for a specific student ID.
+  - Search by Keyword: Substring search across repository directories, problem statements, and filenames.
+- **Deep Execution Inspection**:
+  - Drill into any historical record for a granular multi-panel breakdown.
+  - Inspect live pipeline condition codes (JCL SORT, COBOL match-merge, REXX deduplication, integrity check).
+  - Review student code snippets, pedagogical recommendations, and technology stacks.
+- **Multi-Format Export**:
+  - Export filtered queries or entire audit histories to **JSON**, physical fixed-width **VSAM (.dat)**, or **CSV** spreadsheets.
+
+---
+
 ## 🚀 Quick Start & Usage
 
 ### 1. Prerequisites
-- **Runtime**: [Bun](https://bun.sh) (v1.1 or higher)
-- **AI Gateway**: OpenRouter API key configured in `.env` (`api_Key` or `OPENROUTER_API_KEY`)
-- **PDF Page Renderer**: `@napi-rs/canvas` prebuilt binary (automatically installed via `bun install`, no C++ build tools required)
-- **Mainframe**: Hercules TK5 (MVS 3.8j) — *Optional (Simulated fallback active when offline)*
+- **Runtime**: [Node.js](https://nodejs.org) (v20+) or [Bun](https://bun.sh) (v1.1+)
+- **AI Gateway**: OpenRouter API key (collected interactively on first run via Setup Wizard & saved to `~/.inspectra/config.json`)
+- **PDF Page Renderer**: `@napi-rs/canvas` prebuilt binary (automatically installed, no C++ build tools required)
+- **Mainframe**: Hercules TK5 (MVS 3.8j) — *Optional (Simulated fallback active when offline; ports configurable in Settings)*
 
-### 2. Setup
+### 2. Installation & First-Time Setup
 ```bash
-# Clone the repository
+# Option A: Install production CLI globally via npm
+npm install -g inspectra
+inspectra        # Automatically launches First-Time Setup Wizard
+
+# Option B: Run from source (Bun / Dev)
 git clone https://github.com/Sarthak-Jadhav-Dev/mainframe_code_analyzer.git
 cd mainframe_code_analyzer/CLI-Tool
-
-# Install dependencies (including @napi-rs/canvas, pdf-parse, mammoth, adm-zip)
-bun install
-
-# Configure API Key
-cp .env.example .env
-# Edit .env and set: api_Key=your_openrouter_api_key
+bun install && bun run build
+node ./dist/index.js
 ```
 
-### 3. Launching the Interactive Auditor
+### 3. Launching & Settings
 ```bash
-bun run index.ts wakeup
+inspectra          # Interactive startup (CLI / Telegram / Settings)
+inspectra settings # Edit API keys, MVS TK5 host/ports, timeouts & Telegram
+inspectra setup    # Re-run First-Time Setup Wizard
+inspectra telegram # Start remote Telegram bot (/audit, /assignment, /history, /status)
 ```
-1. Select **`🖥️ Mainframe`** from the top-level mode selector.
+1. Select **`🖥️ Mainframe`** from the CLI mode selector (or **`⚙️ Settings`** at any time to update API keys, TK5 ports `3505`/`8038`/`3270`, Assignment time budget, or Telegram token).
 2. Choose your **Mainframe Audit Sub-Mode**:
 
 ```text
 ? Select Mainframe Mode:
-  ❯ 🖥️ Codebase Audit   - Scan a code repository via TK5 pipeline
-    📋 Assignment Audit - Evaluate a PDF/DOCX student submission
+  ❯ 🖥️ Codebase Audit          - Scan a code repository via TK5 pipeline
+    📋 Assignment Audit        - Evaluate a PDF/DOCX student submission
+    🗄️ Database / VSAM History - View, query & export historical execution audits
 ```
 
 #### Option A: Running a Codebase Audit
@@ -277,6 +356,14 @@ bun run index.ts wakeup
    - Evaluates code against requirements, checks optimization, and generates pedagogical suggestions.
    - Serializes code blocks to 80-byte FB card records and runs them through the TK5 batch pipeline.
 5. Review the comprehensive **5-Section Boxed Report** and save it directly to a `.txt` file.
+
+#### Option C: Browsing & Querying Database / VSAM History
+1. Select **`🗄️ Database / VSAM History`**.
+2. Select an action from the interactive console:
+   - **`Browse All Audit Records`**: View historical runs with status badges, Julian dates, and target summaries.
+   - **`Filter & Query Records`**: Slice audits by Type, Status (`PASS`/`FAIL`/`SIMULATED`), Student `Z_ID`, or keyword.
+   - **`Deep Inspection`**: Drill down into an audit to view full pipeline steps, JCL condition codes (`RC=0000`), tech stacks, and grading.
+   - **`Export History`**: Export records to JSON, physical fixed-width VSAM `.dat`, or CSV.
 
 ---
 
@@ -317,34 +404,41 @@ demo-student-repo/
 
 ```text
 mainframe_code_analyzer/
-├── CLI-Tool/                     # Plotoris agentic CLI (Bun + TypeScript)
+├── CLI-Tool/                     # Inspectra production CLI (Node >=20 / Bun + TypeScript)
+│   ├── dist/                     # Compiled Node.js bundle (bin -> inspectra)
+│   ├── config/
+│   │   └── settings.ts           # First-Time Setup Wizard, ~/.inspectra/config.json & Settings UI
+│   ├── data/                     # 🗄️ Local dev VSAM audit storage (uses ~/.inspectra/data globally)
+│   │   ├── HERC01.AUDIT.HIST.KSDS.dat # Physical 160-byte VSAM records
+│   │   └── mainframe-vsam-history.json # JSON database store
 │   ├── modes/mainframe/          # Mainframe orchestration, scanner & JCL engines
-│   │   ├── assignment/           # 📋 Assignment Audit engine (PDF/DOCX/OCR)
-│   │   │   ├── assignment-analyzer.ts # AI analysis (completion, Z_ID, optimization)
-│   │   │   ├── code-extractor.ts # AI Vision OCR from screenshots/images
-│   │   │   ├── document-parser.ts # PDF (canvas render) + DOCX parser
-│   │   │   ├── orchestrator.ts    # Assignment mode pipeline orchestrator
+│   │   ├── assignment/           # 📋 Fast time-bounded Assignment Audit engine (PDF/DOCX/OCR)
+│   │   │   ├── assignment-analyzer.ts # Bounded AI analysis + static heuristic fallback
+│   │   │   ├── code-extractor.ts # Worker-pooled AI Vision OCR with abort/short-circuiting
+│   │   │   ├── document-parser.ts # Single-pass PDF JPEG renderer + DOCX unpacker
+│   │   │   ├── orchestrator.ts    # Fixed-timeout Assignment pipeline (CLI + Telegram)
 │   │   │   ├── report-builder.ts  # 5-section boxed report builder & file export
 │   │   │   └── types.ts           # Type definitions & data interfaces
+│   │   ├── database/             # 🗄️ VSAM Database & Execution History Engine
+│   │   │   ├── index.ts          # Module exports
+│   │   │   ├── types.ts          # VSAM records & query filter schemas
+│   │   │   ├── viewer.ts         # Interactive terminal browser, filters & export
+│   │   │   ├── vsam-jcl.ts       # IDCAMS & upload JCL templates
+│   │   │   ├── vsam-serializer.ts# 160-byte fixed-width record serializer
+│   │   │   └── vsam-storage.ts   # Dual-storage manager & Hercules TK5 sync driver
 │   │   ├── flat-file-writer.ts   # 80-byte card serializer/deserializer
-│   │   ├── hercules-client.ts    # TCP port 3505 & HTTP port 8038 driver
-│   │   ├── jcl-templates.ts      # Multi-stage JCL template generator
+│   │   ├── hercules-client.ts    # TCP port 3505 & HTTP port 8038 driver (abort-safe)
+│   │   ├── jcl-templates.ts      # Dynamic MVS JCL generator (SORT, COBOL, REXX, Integrity)
 │   │   ├── orcharstrator.ts      # Mainframe audit orchestrator & sub-mode router
 │   │   ├── partitioner.ts        # AI-powered scope & partition selector
 │   │   ├── scanner.ts            # Fast AST & regex tech detector (40+ libs)
 │   │   └── types.ts              # Core data interfaces
-│   └── modes/telegram/           # Telegram bot integration (/audit)
-├── Mainframe-Programs/           # Pure MVS 3.8j assets (JCL, COBOL, REXX)
+│   └── modes/telegram/           # Telegram bot (/audit, /assignment, /history, /status)
+├── Mainframe-Programs/           # Core MVS 3.8j assets (required files only)
 │   ├── AUDCOBOL.cbl              # COBOL 74/85 two-file match-merge program
 │   ├── AUDRXXX.rexx              # TSO/E REXX deduplicator & primary key sorter
 │   ├── AUDCOUNT.rexx             # REXX record count integrity comparator
 │   ├── TECHREF.txt               # 80-byte reference table of authorized tech
-│   ├── STEP1_SORT.jcl            # Requirement 1 JCL Sort
-│   ├── STEP2_COBOL.jcl           # Requirement 2 COBOL Match-Merge JCL
-│   ├── STEP3_REXX.jcl            # Requirement 3 REXX Deduplication JCL
-│   ├── STEP4_INTEGRITY_SUCCESS.jcl # Requirement 4 Success Verification JCL
-│   ├── STEP4_INTEGRITY_FAILURE.jcl # Requirement 4 Failure Test Case JCL
-│   ├── PIPELINE_COMPLETE.jcl     # All-in-one multi-step JCL stream
 │   └── INSTALL_TK5.jcl           # MVS library allocation & compilation JCL
 ├── Documentation/                # Verified system manuals & technical guides
 │   ├── assignment_mode_plan.md   # Architectural specification for Assignment Mode

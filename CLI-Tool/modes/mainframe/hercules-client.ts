@@ -195,16 +195,27 @@ async function queryJobStatus(
 }
 
 /**
- * Poll Hercules until a job completes or the timeout is reached.
+ * Poll Hercules until a job completes or the timeout / abortSignal is reached.
  */
 export async function pollJobUntilComplete(
     jobName: string,
     config: MainframeConfig,
     onProgress?: (attempt: number, maxAttempts: number, status: string) => void,
+    abortSignal?: AbortSignal,
 ): Promise<JobResult> {
     const { pollMaxAttempts, pollIntervalMs } = config;
 
     for (let attempt = 1; attempt <= pollMaxAttempts; attempt++) {
+        if (abortSignal?.aborted) {
+            return {
+                success: false,
+                jobName,
+                error: `Job '${jobName}' polling aborted due to time limit`,
+                attempts: attempt - 1,
+                totalTimeMs: (attempt - 1) * pollIntervalMs,
+            };
+        }
+
         let status: MvsJobStatus;
 
         try {
@@ -223,7 +234,7 @@ export async function pollJobUntilComplete(
                 };
             }
 
-            await sleep(pollIntervalMs);
+            await sleep(pollIntervalMs, abortSignal);
             continue;
         }
 
@@ -260,7 +271,7 @@ export async function pollJobUntilComplete(
             };
         }
 
-        await sleep(pollIntervalMs);
+        await sleep(pollIntervalMs, abortSignal);
     }
 
     return {
@@ -374,6 +385,14 @@ export async function checkHerculesConnectivity(config: MainframeConfig): Promis
     httpConsole: boolean;
     online: boolean;
 }> {
+    if (config.mode === "simulated") {
+        return {
+            cardReader: false,
+            httpConsole: false,
+            online: false,
+        };
+    }
+
     const [cardReader, httpConsole] = await Promise.all([
         checkCardReaderReachable(config),
         checkHttpConsoleReachable(config),
@@ -388,6 +407,17 @@ export async function checkHerculesConnectivity(config: MainframeConfig): Promis
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
-function sleep(ms: number): Promise<void> {
-    return new Promise((r) => setTimeout(r, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+    });
 }

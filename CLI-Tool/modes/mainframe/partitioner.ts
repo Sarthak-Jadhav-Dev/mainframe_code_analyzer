@@ -12,7 +12,7 @@ import path from "node:path";
 import chalk from "chalk";
 import { select, text, spinner, isCancel } from "@clack/prompts";
 import { generateText } from "ai";
-import { getAgentModel } from "../../ai/ai.config.ts";
+import { getAgentModel, hasOpenRouterKey } from "../../ai/ai.config.ts";
 import { ICONS } from "../../terminal_ui/icons.ts";
 
 export interface ProjectPartition {
@@ -198,6 +198,10 @@ function buildHeuristicPartitions(repoPath: string, topDirs: string[]): ProjectP
 export async function discoverProjectPartitions(repoPath: string): Promise<ProjectPartition[]> {
     const { summary, topDirs } = getProjectStructureSummary(repoPath);
 
+    if (!hasOpenRouterKey()) {
+        return buildHeuristicPartitions(repoPath, topDirs);
+    }
+
     try {
         const model = await getAgentModel();
         const prompt = [
@@ -227,6 +231,9 @@ export async function discoverProjectPartitions(repoPath: string): Promise<Proje
             model,
             prompt,
             maxOutputTokens: 1500,
+            maxRetries: 0,
+            timeout: 18_000,
+            abortSignal: AbortSignal.timeout(18_000),
         });
 
         const text = result.text?.trim() || "";

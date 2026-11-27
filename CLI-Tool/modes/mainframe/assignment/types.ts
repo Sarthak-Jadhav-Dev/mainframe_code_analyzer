@@ -49,6 +49,10 @@ export interface ParsedDocument {
     zIds: string[];
     /** Total number of pages */
     pageCount: number;
+    /** Non-fatal parser warnings (e.g. page cap, timeout) */
+    warnings?: string[];
+    /** Whether parsing hit its time budget before all pages were rendered */
+    timedOut?: boolean;
 }
 
 // ─── Analysis Results ─────────────────────────────────────────────────────────
@@ -113,6 +117,10 @@ export interface AssignmentAnalysisResult {
     suggestions: ImprovementSuggestion[];
     /** All extracted code blocks (text + OCR combined) */
     allCodeBlocks: ExtractedCodeBlock[];
+    /** Whether static fallback evaluator ran instead of live LLM */
+    usedFallback?: boolean;
+    /** Explanation when static fallback was used */
+    fallbackReason?: string;
 }
 
 // ─── TK5 Pipeline Record ──────────────────────────────────────────────────────
@@ -170,4 +178,12 @@ export interface AssignmentAuditReport {
     analysis: AssignmentAnalysisResult;
     /** TK5 pipeline verification */
     tk5Verification: TK5VerificationResult;
+    /** Total wall-clock duration in milliseconds */
+    executionTimeMs?: number;
+    /** True if the fixed time budget expired during execution */
+    timedOut?: boolean;
+    /** Stage active when the time limit expired */
+    timedOutStage?: string;
+    /** Diagnostic notes recorded during execution */
+    executionNotes?: string[];
 }

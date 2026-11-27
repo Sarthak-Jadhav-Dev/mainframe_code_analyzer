@@ -23,6 +23,8 @@ Thumbs.db
 # Audit report run outputs (do not commit test run outputs)
 CLI-Tool/audit-*.txt
 CLI-Tool/enhanced-audit-*.txt
+CLI-Tool/assignment-audit-*.txt
+CLI-Tool/vsam-history-export-*
 CLI-Tool/report*.txt
 CLI-Tool/sample-report.md
 report*.txt

@@ -62,11 +62,14 @@ export interface ScanResult {
     scannedFiles: ScannedFile[];
 }
 
+import { getConfig } from "../../config/settings.ts";
+
 /** Configuration for the mainframe pipeline */
 export interface MainframeConfig {
     host: string;
     cardReaderPort: number;
     httpPort: number;
+    tn3270Port: number;
     datasetPrefix: string;
     user: string;
     password?: string;
@@ -76,18 +79,22 @@ export interface MainframeConfig {
     mode: "hercules" | "simulated" | "auto";
 }
 
-export const defaultMainframeConfig = (): MainframeConfig => ({
-    host: process.env.TK5_HOST || "127.0.0.1",
-    cardReaderPort: parseInt(process.env.TK5_CARD_READER_PORT || "3505"),
-    httpPort: parseInt(process.env.TK5_HTTP_PORT || "8038"),
-    datasetPrefix: process.env.TK5_DATASET_PREFIX || "HERC01",
-    user: process.env.TK5_USER || "HERC01",
-    password: process.env.TK5_PASSWORD || "CUL8TR",
-    printerPath: process.env.TK5_PRINTER_PATH,
-    pollIntervalMs: parseInt(process.env.JOB_POLL_INTERVAL_MS || "2000"),
-    pollMaxAttempts: parseInt(process.env.JOB_POLL_MAX_ATTEMPTS || "30"),
-    mode: (process.env.MAINFRAME_MODE as MainframeConfig["mode"]) || "auto",
-});
+export const defaultMainframeConfig = (): MainframeConfig => {
+    const { tk5 } = getConfig();
+    return {
+        host: tk5.host || "127.0.0.1",
+        cardReaderPort: tk5.cardReaderPort || 3505,
+        httpPort: tk5.httpPort || 8038,
+        tn3270Port: tk5.tn3270Port || 3270,
+        datasetPrefix: tk5.datasetPrefix || "HERC01",
+        user: tk5.user || "HERC01",
+        password: tk5.password || "CUL8TR",
+        printerPath: tk5.printerPath || undefined,
+        pollIntervalMs: tk5.pollIntervalMs || 2000,
+        pollMaxAttempts: tk5.pollMaxAttempts || 20,
+        mode: tk5.mode || "auto",
+    };
+};
 
 /** Result of submitting and polling a JCL job */
 export interface JobResult {

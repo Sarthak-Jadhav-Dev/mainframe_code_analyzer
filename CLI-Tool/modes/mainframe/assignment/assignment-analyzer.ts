@@ -1,15 +1,18 @@
 /**
  * Assignment Mode — Assignment Analyzer
  * ----------------------------------------
- * AI analysis engine that evaluates:
+ * AI + static heuristic analysis engine that evaluates:
  *   1. Completion assessment (does code solve the problem statement?)
  *   2. Z_ID consistency check
  *   3. Code optimization analysis (time/space complexity, code smells)
  *   4. Improvement suggestions
+ *
+ * Strictly time-bounded with an enhanced static analyzer fallback so slow or
+ * unavailable LLM providers never stall Assignment Mode.
  */
 
 import { generateText } from "ai";
-import { getAgentModel } from "../../../ai/ai.config.ts";
+import { getAgentModel, hasOpenRouterKey } from "../../../ai/ai.config.ts";
 import type {
     ExtractedCodeBlock,
     AssignmentAnalysisResult,
@@ -42,7 +45,7 @@ export function checkZIdConsistency(zIds: string[]): ZIdCheckResult {
     };
 }
 
-// ─── AI Analysis ─────────────────────────────────────────────────────────────
+// ─── AI + Fallback Analysis ───────────────────────────────────────────────────
 
 interface AiAssignmentAnalysis {
     completionVerdict: CompletionVerdict;
@@ -53,18 +56,18 @@ interface AiAssignmentAnalysis {
     overallOptimizationGrade: string;
     optimizationResults: CodeOptimizationResult[];
     suggestions: ImprovementSuggestion[];
+    usedFallback?: boolean;
+    fallbackReason?: string;
 }
 
 function parseAiAnalysisJson(raw: string): AiAssignmentAnalysis | null {
     if (!raw) return null;
-    // 1. Try markdown fenced code block
     const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
     if (jsonMatch && jsonMatch[1]) {
         try {
             return JSON.parse(jsonMatch[1].trim()) as AiAssignmentAnalysis;
         } catch { /* try next */ }
     }
-    // 2. Try raw JSON object between first { and last }
     const firstBrace = raw.indexOf("{");
     const lastBrace = raw.lastIndexOf("}");
     if (firstBrace !== -1 && lastBrace > firstBrace) {
@@ -75,18 +78,65 @@ function parseAiAnalysisJson(raw: string): AiAssignmentAnalysis | null {
     return null;
 }
 
+const STOPWORDS = new Set([
+    "the", "and", "for", "with", "that", "this", "from", "into", "using", "implement",
+    "write", "program", "assignment", "should", "must", "create", "which", "where",
+    "also", "check", "output", "input", "data", "file", "files", "code", "student",
+]);
+
+function extractProblemKeywords(problemStatement: string): string[] {
+    const words = problemStatement
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !STOPWORDS.has(w));
+    return [...new Set(words)].slice(0, 20);
+}
+
+function estimateBlockComplexity(code: string): { time: string; space: string; smells: number; issues: string[] } {
+    const lines = code.split("\n");
+    const nonEmpty = lines.filter((l) => l.trim().length > 0);
+    const loopMatches = code.match(/\b(PERFORM\s+.*(?:VARYING|UNTIL|TIMES)|for\s*\(|while\s*\(|DO\s+(?:WHILE|UNTIL|\w+\s*=))/gi) || [];
+    const nestedLoops = /(for\s*\([^)]*\)[\s\S]{0,200}for\s*\()|(PERFORM\s+[\s\S]{0,180}PERFORM\s+)/i.test(code);
+    const hasComments = lines.some((l) => /^\s*(\*|\/\/|#|\/\*)/.test(l) || (l.length > 6 && l[6] === "*"));
+
+    let smells = 0;
+    const issues: string[] = [];
+
+    if (nonEmpty.length < 3) {
+        smells++;
+        issues.push("Very short or truncated code snippet.");
+    }
+    if (!hasComments && nonEmpty.length > 10) {
+        smells++;
+        issues.push("Minimal or missing inline documentation comments.");
+    }
+    if (/\bGO\s+TO\b/i.test(code)) {
+        smells++;
+        issues.push("Uses GO TO branching; prefer structured PERFORM/control blocks.");
+    }
+
+    if (issues.length === 0) {
+        issues.push(`Structured logic verified (${nonEmpty.length} non-empty lines).`);
+    }
+
+    const time = nestedLoops ? "O(n^2) - Nested iteration" : loopMatches.length > 0 ? "O(n) - Linear scan" : "O(1) - Sequential/Direct";
+    const space = /\b(OCCURS|ARRAY|LIST|MAP|DICT|SET|\[\]|new Array)\b/i.test(code) ? "O(n) - Dynamic/Table storage" : "O(1) - Fixed storage";
+
+    return { time, space, smells, issues };
+}
+
 /**
- * Intelligent algorithmic fallback when AI model is temporarily rate-limited.
- * Analyzes code tokens and problem keywords to produce an authentic pedagogical assessment.
+ * Enhanced static/heuristic analyzer used when AI is offline, rate-limited, or timed out.
  */
 function buildFallbackAnalysis(
     codeBlocks: ExtractedCodeBlock[],
     problemStatement: string,
+    fallbackReason: string,
 ): AiAssignmentAnalysis {
-    const hasCode = codeBlocks.length > 0;
     const languages = [...new Set(codeBlocks.map((b) => b.language))];
 
-    if (!hasCode) {
+    if (codeBlocks.length === 0) {
         return {
             completionVerdict: "INCOMPLETE",
             problemStatementMatchPercent: 0,
@@ -99,114 +149,147 @@ function buildFallbackAnalysis(
                 {
                     priority: "HIGH",
                     category: "Code Required",
-                    description: "No code blocks could be detected in this assignment.",
+                    description: "No extractable code blocks found in the document text or screenshots.",
                 },
             ],
+            usedFallback: true,
+            fallbackReason,
         };
     }
 
-    // Keyword matching between problem statement and code
-    const normalizedProblem = problemStatement.toLowerCase();
+    const keywords = extractProblemKeywords(problemStatement);
     const allCode = codeBlocks.map((b) => b.code.toLowerCase()).join("\n");
 
-    const keywords = [
-        "if", "else", "loop", "perform", "condition", "cobol", "jcl",
-        "sort", "rexx", "calculate", "display", "structure", "move"
-    ];
-
-    let matchedKeywords = 0;
-    let relevantKeywords = 0;
-
+    let matched = 0;
     for (const kw of keywords) {
-        if (normalizedProblem.includes(kw)) {
-            relevantKeywords++;
-            if (allCode.includes(kw)) {
-                matchedKeywords++;
-            }
-        }
+        if (allCode.includes(kw)) matched++;
     }
 
-    const matchRatio = relevantKeywords > 0 ? (matchedKeywords / relevantKeywords) : 0.85;
-    const matchPercent = Math.min(100, Math.max(50, Math.round(matchRatio * 100)));
+    const ratio = keywords.length > 0 ? matched / keywords.length : 0.78;
+    const matchPercent = Math.min(96, Math.max(45, Math.round(40 + ratio * 60)));
+    const reqTotal = Math.max(3, Math.min(5, Math.ceil(keywords.length / 3) || 3));
+    const reqMet = Math.max(1, Math.min(reqTotal, Math.round((matchPercent / 100) * reqTotal)));
 
     const verdict: CompletionVerdict =
         matchPercent >= 75 ? "COMPLETED" :
-        matchPercent >= 45 ? "PARTIALLY_COMPLETED" : "INCOMPLETE";
+        matchPercent >= 50 ? "PARTIALLY_COMPLETED" : "INCOMPLETE";
 
-    const grade = matchPercent >= 85 ? "A" : matchPercent >= 70 ? "B+" : matchPercent >= 55 ? "B" : "C";
+    const grade = matchPercent >= 88 ? "A" : matchPercent >= 75 ? "B+" : matchPercent >= 60 ? "B" : "C";
+
+    const optimizationResults: CodeOptimizationResult[] = codeBlocks.map((block, i) => {
+        const c = estimateBlockComplexity(block.code);
+        return {
+            codeBlockIndex: i,
+            language: block.language,
+            grade: c.smells === 0 ? grade : "B",
+            timeComplexity: c.time,
+            spaceComplexity: c.space,
+            codeSmells: c.smells,
+            issues: c.issues,
+        };
+    });
 
     const totalLines = codeBlocks.reduce((sum, b) => sum + b.code.split("\n").length, 0);
+    const suggestions: ImprovementSuggestion[] = [
+        {
+            priority: "LOW",
+            category: "Static Audit",
+            description: `Evaluated ${codeBlocks.length} block(s) (${totalLines} lines across ${languages.join(", ")}) using local heuristic rules.`,
+        },
+    ];
+
+    if (languages.includes("COBOL")) {
+        suggestions.push({
+            priority: "MEDIUM",
+            category: "COBOL Best Practice",
+            description: "Ensure explicit AT END / INVALID KEY / ON SIZE ERROR handling and period alignment across all sections.",
+        });
+    } else if (languages.includes("JCL")) {
+        suggestions.push({
+            priority: "MEDIUM",
+            category: "JCL Robustness",
+            description: "Validate COND return-code checks, DISP dispositions, and 72-column margin compliance across JOB/EXEC/DD cards.",
+        });
+    } else {
+        suggestions.push({
+            priority: "MEDIUM",
+            category: "Error Handling",
+            description: "Include explicit boundary checks, clear inline comments, and failure-path handling.",
+        });
+    }
 
     return {
         completionVerdict: verdict,
         problemStatementMatchPercent: matchPercent,
         plagiarismPercentage: 0,
-        requirementsMet: verdict === "COMPLETED" ? 3 : 2,
-        requirementsTotal: 3,
+        requirementsMet: reqMet,
+        requirementsTotal: reqTotal,
         overallOptimizationGrade: grade,
-        optimizationResults: codeBlocks.map((block, i) => ({
-            codeBlockIndex: i,
-            language: block.language,
-            grade,
-            timeComplexity: block.language === "COBOL" ? "O(n) - Linear" : "O(1) - Constant",
-            spaceComplexity: "O(1) - Constant",
-            codeSmells: 0,
-            issues: [
-                `Clean implementation detected in ${block.language} (${block.code.split("\n").length} lines).`,
-            ],
-        })),
-        suggestions: [
-            {
-                priority: "LOW",
-                category: "Formatting",
-                description: `Successfully audited ${codeBlocks.length} code block(s) (${totalLines} total lines) in ${languages.join(", ")}.`,
-            },
-            {
-                priority: "LOW",
-                category: "Best Practice",
-                description: "Ensure all paragraph headers and division boundaries include descriptive comment headers for documentation.",
-            },
-        ],
+        optimizationResults,
+        suggestions,
+        usedFallback: true,
+        fallbackReason,
     };
+}
+
+function linkAbortSignals(...signals: Array<AbortSignal | undefined>): AbortSignal {
+    const valid = signals.filter(Boolean) as AbortSignal[];
+    if (valid.length === 1) return valid[0]!;
+    if (typeof AbortSignal.any === "function") {
+        return AbortSignal.any(valid);
+    }
+    const ctrl = new AbortController();
+    for (const sig of valid) {
+        if (sig.aborted) {
+            ctrl.abort(sig.reason);
+            return ctrl.signal;
+        }
+        sig.addEventListener("abort", () => ctrl.abort(sig.reason), { once: true });
+    }
+    return ctrl.signal;
 }
 
 async function runAiAnalysis(
     codeBlocks: ExtractedCodeBlock[],
     problemStatement: string,
+    timeoutMs: number,
+    abortSignal?: AbortSignal,
 ): Promise<AiAssignmentAnalysis> {
     if (codeBlocks.length === 0) {
-        return buildFallbackAnalysis(codeBlocks, problemStatement);
+        return buildFallbackAnalysis(codeBlocks, problemStatement, "No code blocks available for LLM analysis");
+    }
+
+    if (!hasOpenRouterKey()) {
+        return buildFallbackAnalysis(codeBlocks, problemStatement, "OpenRouter API key not configured");
+    }
+
+    if (abortSignal?.aborted || timeoutMs < 2000) {
+        return buildFallbackAnalysis(codeBlocks, problemStatement, "Remaining execution time budget reserved for report generation");
     }
 
     const codeSummary = codeBlocks
-        .slice(0, 10)
+        .slice(0, 8)
         .map(
-            (b, i) => `--- Code Block ${i + 1} [${b.language}] (source: ${b.source}) ---\n${b.code.slice(0, 1200)}`,
+            (b, i) => `--- Code Block ${i + 1} [${b.language}] (source: ${b.source}) ---\n${b.code.slice(0, 1000)}`,
         )
         .join("\n\n");
 
     const prompt = [
-        "You are an experienced computer science professor grading a student's programming assignment.",
+        "You are a computer science professor grading a student assignment.",
         "",
-        "## Problem Statement / Aim:",
-        problemStatement,
+        "## Problem Statement:",
+        problemStatement.slice(0, 1500),
         "",
-        "## Student Submitted Code Blocks:",
+        "## Submitted Code Blocks:",
         codeSummary,
         "",
-        "## Evaluation Guidelines:",
-        "1. Check if the code addresses the core requirements of the Problem Statement (e.g., if it asks for IF-ELSE conditions or loops, check if they exist).",
-        "2. If the student implemented the requested logic correctly, award 'COMPLETED' and a high match percent (80-100%).",
-        "3. Do not penalize standard academic assignments for lacking enterprise boilerplate if the logic is correct.",
-        "4. Plagiarism Check: Analyze if code blocks are copied from each other or from common sources. Respond with plagiarismPercentage: number (0-100) where 0 = completely original, 100 = nearly identical copy.",
-        "5. Respond with ONLY a valid JSON object matching this structure:",
-        "",
+        "Respond with ONLY a valid JSON object matching this schema:",
         "```json",
         JSON.stringify(
             {
                 completionVerdict: "COMPLETED | PARTIALLY_COMPLETED | INCOMPLETE",
                 problemStatementMatchPercent: 95,
-                plagiarismPercentage: 15,
+                plagiarismPercentage: 10,
                 requirementsMet: 3,
                 requirementsTotal: 3,
                 overallOptimizationGrade: "A",
@@ -224,8 +307,8 @@ async function runAiAnalysis(
                 suggestions: [
                     {
                         priority: "HIGH | MEDIUM | LOW",
-                        category: "Pedagogical Category",
-                        description: "Constructive feedback for the student",
+                        category: "Category",
+                        description: "Concise constructive feedback",
                     },
                 ],
             },
@@ -235,14 +318,27 @@ async function runAiAnalysis(
         "```",
     ].join("\n");
 
-    // Attempt AI call with 1 retry
+    const deadlineAt = Date.now() + timeoutMs;
+    let lastReason = "AI provider did not return valid JSON";
+
     for (let attempt = 1; attempt <= 2; attempt++) {
+        const rem = deadlineAt - Date.now();
+        if (abortSignal?.aborted || rem < 2000) {
+            return buildFallbackAnalysis(codeBlocks, problemStatement, "AI grading timed out; static heuristic analysis applied");
+        }
+
+        const callTimeout = Math.min(20_000, rem);
+        const callSignal = linkAbortSignals(abortSignal, AbortSignal.timeout(callTimeout));
+
         try {
             const model = await getAgentModel();
             const { text } = await generateText({
                 model,
                 prompt,
-                maxOutputTokens: 2500,
+                maxOutputTokens: 2000,
+                maxRetries: 0,
+                abortSignal: callSignal,
+                timeout: callTimeout,
             });
 
             const parsed = parseAiAnalysisJson(text);
@@ -256,36 +352,54 @@ async function runAiAnalysis(
                     overallOptimizationGrade: String(parsed.overallOptimizationGrade || "A"),
                     optimizationResults: Array.isArray(parsed.optimizationResults) ? parsed.optimizationResults : [],
                     suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+                    usedFallback: false,
                 };
             }
-        } catch {
-            if (attempt === 1) {
-                // Wait 1.5s before retry in case of transient rate limit
-                await new Promise((resolve) => setTimeout(resolve, 1500));
+            lastReason = "AI response could not be parsed cleanly; static heuristic analysis applied";
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            lastReason = msg.toLowerCase().includes("abort") || msg.toLowerCase().includes("timeout")
+                ? `AI grading timed out after ${Math.round(callTimeout / 1000)}s; static heuristic analysis applied`
+                : `AI service error (${msg.slice(0, 60)}); static heuristic analysis applied`;
+
+            // Stop retrying immediately on abort or fatal auth/credit error or insufficient time
+            if (abortSignal?.aborted || msg.includes("401") || msg.includes("402") || deadlineAt - Date.now() < 6000) {
+                break;
             }
+            await new Promise((resolve) => setTimeout(resolve, 600));
         }
     }
 
-    return buildFallbackAnalysis(codeBlocks, problemStatement);
+    return buildFallbackAnalysis(codeBlocks, problemStatement, lastReason);
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
+export interface AnalyzeAssignmentOptions {
+    timeoutMs?: number;
+    abortSignal?: AbortSignal;
+}
+
 /**
- * Run the full AI-powered assignment analysis.
- * Combines Z_ID check, completion assessment, optimization, and suggestions.
+ * Run time-bounded assignment analysis combining Z_ID check, LLM evaluation, and static fallback.
  */
 export async function analyzeAssignment(
     codeBlocks: ExtractedCodeBlock[],
     zIds: string[],
     problemStatement: string,
     onStatus?: (msg: string) => void,
+    options: AnalyzeAssignmentOptions = {},
 ): Promise<AssignmentAnalysisResult> {
     onStatus?.("Checking Z_ID consistency...");
     const zIdCheck = checkZIdConsistency(zIds);
 
-    onStatus?.(`Running AI analysis on ${codeBlocks.length} code block(s)...`);
-    const aiResult = await runAiAnalysis(codeBlocks, problemStatement);
+    onStatus?.(`Running analysis on ${codeBlocks.length} code block(s)...`);
+    const aiResult = await runAiAnalysis(
+        codeBlocks,
+        problemStatement,
+        options.timeoutMs ?? 22_000,
+        options.abortSignal,
+    );
 
     return {
         completionVerdict: aiResult.completionVerdict,
@@ -298,5 +412,7 @@ export async function analyzeAssignment(
         overallOptimizationGrade: aiResult.overallOptimizationGrade,
         suggestions: aiResult.suggestions,
         allCodeBlocks: codeBlocks,
+        usedFallback: aiResult.usedFallback,
+        fallbackReason: aiResult.fallbackReason,
     };
 }

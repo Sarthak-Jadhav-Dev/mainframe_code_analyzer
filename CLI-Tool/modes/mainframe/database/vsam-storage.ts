@@ -20,35 +20,37 @@ import {
     generateVsamKey,
     VSAM_RECORD_LENGTH,
 } from "./vsam-serializer.ts";
-import {
-    buildVsamDefineClusterJcl,
-    buildVsamReproJcl,
-    VSAM_CLUSTER_NAME,
-    VSAM_DATASET_NAME,
-} from "./vsam-jcl.ts";
+import { VSAM_DATASET_NAME } from "./vsam-jcl.ts";
 import { buildUploadJcl } from "../jcl-templates.ts";
 import {
     submitJcl,
     pollJobUntilComplete,
-    getJobSysout,
     checkHerculesConnectivity,
 } from "../hercules-client.ts";
 import { defaultMainframeConfig } from "../types.ts";
+import { getDataDir } from "../../../config/settings.ts";
 
-const DATA_DIR = path.resolve(process.cwd(), "data");
-const JSON_STORE_PATH = path.join(DATA_DIR, "mainframe-vsam-history.json");
-const VSAM_DAT_PATH = path.join(DATA_DIR, "HERC01.AUDIT.HIST.KSDS.dat");
+function getStorePaths() {
+    const dataDir = getDataDir();
+    return {
+        dataDir,
+        jsonPath: path.join(dataDir, "mainframe-vsam-history.json"),
+        vsamDatPath: path.join(dataDir, "HERC01.AUDIT.HIST.KSDS.dat"),
+    };
+}
 
 function ensureDataDir(): void {
-    if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+    const { dataDir } = getStorePaths();
+    if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
     }
 }
 
 /** Load all records from the local JSON store */
 export function loadAllRecords(): MainframeExecutionRecord[] {
     ensureDataDir();
-    if (!fs.existsSync(JSON_STORE_PATH)) {
+    const { jsonPath } = getStorePaths();
+    if (!fs.existsSync(jsonPath)) {
         // Attempt initial auto-seeding from existing audit files
         const seeded = autoSeedFromAuditFiles();
         if (seeded.length > 0) {
@@ -59,7 +61,7 @@ export function loadAllRecords(): MainframeExecutionRecord[] {
     }
 
     try {
-        const raw = fs.readFileSync(JSON_STORE_PATH, "utf-8");
+        const raw = fs.readFileSync(jsonPath, "utf-8");
         const list = JSON.parse(raw) as MainframeExecutionRecord[];
         return Array.isArray(list) ? list : [];
     } catch {
@@ -70,12 +72,13 @@ export function loadAllRecords(): MainframeExecutionRecord[] {
 /** Save all records to JSON and regenerate the physical VSAM .dat file */
 export function saveAllRecords(records: MainframeExecutionRecord[]): void {
     ensureDataDir();
-    fs.writeFileSync(JSON_STORE_PATH, JSON.stringify(records, null, 2), "utf-8");
+    const { jsonPath, vsamDatPath } = getStorePaths();
+    fs.writeFileSync(jsonPath, JSON.stringify(records, null, 2), "utf-8");
 
     // Write physical 160-byte fixed-width VSAM records
     const lines = records.map((r) => r.vsamRecord || serializeToVsamRecord(r));
     const datContent = lines.join("\n") + (lines.length > 0 ? "\n" : "");
-    fs.writeFileSync(VSAM_DAT_PATH, datContent, "ascii");
+    fs.writeFileSync(vsamDatPath, datContent, "ascii");
 }
 
 /**
@@ -136,9 +139,11 @@ export async function saveExecutionRecord(
                 const randSuffix = Math.floor(Math.random() * 9000 + 1000).toString();
                 const uploadJobName = `AUVU${randSuffix.slice(0, 4)}`;
                 const uploadContent = records.map((r) => r.vsamRecord).join("\n");
-                const uploadJcl = buildUploadJcl(uploadJobName, VSAM_DATASET_NAME, uploadContent, 160, config.user, config.password);
+                const dsn = `${config.datasetPrefix || "HERC01"}.AUDIT.HIST.DATA`;
+                const uploadJcl = buildUploadJcl(uploadJobName, dsn, uploadContent, 160, config.user, config.password);
                 await submitJcl(uploadJcl, config);
-                const uploadRes = await pollJobUntilComplete(uploadJobName, config);
+                const syncConfig = { ...config, pollMaxAttempts: Math.min(config.pollMaxAttempts, 6) };
+                const uploadRes = await pollJobUntilComplete(uploadJobName, syncConfig, undefined, AbortSignal.timeout(12000));
 
                 if (uploadRes.success) {
                     herculesSynced = true;
