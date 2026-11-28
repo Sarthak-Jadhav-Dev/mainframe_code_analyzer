@@ -8,7 +8,8 @@
 </p>
 
 [![Mainframe MVS](https://img.shields.io/badge/Mainframe-IBM%20z%2FOS%20%2F%20MVS%203.8j-blue?style=for-the-badge&logo=ibm&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Documentation/MAINFRAME_AUDITOR_USER_MANUAL.md)
-[![Hercules TK5](https://img.shields.io/badge/Emulator-Hercules%20TK5%20(Ports%203505%2C%208038)-00599C?style=for-the-badge&logo=serverfault&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Documentation/HERCULES_PORTS_GUIDE.md)
+[![Hercules TK5](https://img.shields.io/badge/Emulator-Hercules%20TK5%20(Ports%203505%2C%208038%2C%203270)-00599C?style=for-the-badge&logo=serverfault&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Documentation/HERCULES_PORTS_GUIDE.md)
+[![3270 TSO Panel](https://img.shields.io/badge/3270%20Panel-BREXX%20FSS%20(%20INSPANEL%20)-teal?style=for-the-badge)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/INSPANEL.rexx)
 [![COBOL](https://img.shields.io/badge/Core-COBOL%2074%2F85-darkblue?style=for-the-badge&logo=gnubash&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/AUDCOBOL.cbl)
 [![REXX](https://img.shields.io/badge/Scripting-TSO%2FE%20REXX-purple?style=for-the-badge)](file:///d:/Projects_Extended/Mainframe-Mega-Project/Mainframe-Programs/AUDRXXX.rexx)
 [![VSAM](https://img.shields.io/badge/Storage-VSAM%20KSDS%20(LRECL=160)-orange?style=for-the-badge&logo=databricks&logoColor=white)](file:///d:/Projects_Extended/Mainframe-Mega-Project/CLI-Tool/modes/mainframe/database/vsam-serializer.ts)
@@ -21,11 +22,13 @@
 
 ```text
  ╔═══════════════════════════════════════════════════════════════════════════════════════════════╗
- ║  [TRACK A] REPO AST SCAN       ──► AI AUTHENTICITY ──┐                                        ║
+ ║  [3270 TSO] BREXX FSS PANEL (INSPANEL) ──► MVS WTO (Port 8038) ──► inspectra bridge (PC)     ║
+ ║                                                                          │                    ║
+ ║  [TRACK A] REPO AST SCAN       ──► AI AUTHENTICITY ──┐                   │                    ║
  ║  [TRACK B] PDF/DOCX + OCR SCAN ──► AI VISION OCR   ──┴──► [03] 80-BYTE FB CARD SERIALIZER     ║
  ║                                                                       │                       ║
  ║                                                                       ▼                       ║
- ║  [06] REPORT RETRIEVAL (5-SEC / ENHANCED) ◄── [05] TK5 MVS BATCH ◄── [04] TCP PORT 3505      ║
+ ║  [06] REPORT (CLI / TG / HERC01.INSP.OUT FMTLIST) ◄── [05] TK5 BATCH ◄── [04] TCP PORT 3505  ║
  ║                         │                                                                     ║
  ║                         ▼                                                                     ║
  ║  [TRACK C] VSAM DATABASE & TELEMETRY ENGINE ──► HERC01.AUDIT.HIST.DATA (160-BYTE KSDS)        ║
@@ -48,6 +51,9 @@ The **Mainframe Codebase Auditor** is a hybrid enterprise system coupling modern
 
 3. **🗄️ Track C: VSAM Database & Execution Telemetry Engine**  
    Persists detailed historical audit telemetry for every Codebase and Assignment execution. Features a dual-persistence architecture combining local structured JSON with physical **160-byte fixed-width (FB) VSAM KSDS records** synchronized directly to Hercules TK5 dataset `HERC01.AUDIT.HIST.DATA` on DASD volume `WORK01`. Offers an interactive terminal console with dynamic query filtering (by Type, Status, Z_ID, or Keyword), deep inspection of live MVS condition codes and JCL steps, and multi-format exports (JSON, physical VSAM `.dat`, CSV).
+
+4. **🖥️ Native MVS 3270 TSO Panel & PC Bridge (`INSPANEL` + `inspectra bridge`)**  
+   Operate the entire platform directly from a live **3270 TSO terminal** (`RX 'HERC01.EXEC(INSPANEL)'`) inside Hercules TK5 using BREXX V2R5M3 **FSS (`FSSAPI`)** full-screen panels and **`FMTLIST`** scrollable report browsing. TSO requests are hex-encoded (`C2X` EBCDIC) over MVS `WTO` console messages (`Port 8038`), decoded in IBM-037 EBCDIC-to-ASCII by `inspectra bridge`, executed through Codebase/Assignment/VSAM workflows, and streamed back via `IEBGENER` into `HERC01.INSP.OUT`.
 
 > **Zero-Decorations Guarantee**: JCL condition codes, COBOL two-file sequential match-merge, REXX stem hash-tables, and VSAM dataset allocations are executed for real system integrity verification—not ornamental wrappers.
 
@@ -309,7 +315,7 @@ Access the database directly from the Mainframe mode selector:
 ### 2. Installation & First-Time Setup
 ```bash
 # Option A: Install production CLI globally via npm
-npm install -g inspectra
+npm install -g inspectra-mainframe
 inspectra        # Automatically launches First-Time Setup Wizard
 
 # Option B: Run from source (Bun / Dev)
@@ -322,11 +328,12 @@ node ./dist/index.js
 ### 3. Launching & Settings
 ```bash
 inspectra          # Interactive startup (CLI / Telegram / Settings)
+inspectra bridge   # Start 3270 TSO Panel Bridge daemon (--install-panel deploys INSPANEL)
 inspectra settings # Edit API keys, MVS TK5 host/ports, timeouts & Telegram
 inspectra setup    # Re-run First-Time Setup Wizard
 inspectra telegram # Start remote Telegram bot (/audit, /assignment, /history, /status)
 ```
-1. Select **`🖥️ Mainframe`** from the CLI mode selector (or **`⚙️ Settings`** at any time to update API keys, TK5 ports `3505`/`8038`/`3270`, Assignment time budget, or Telegram token).
+1. Select **`🖥️ Mainframe`** from the CLI mode selector (or **`⚙️ Settings`** at any time to update API keys — defaults to free `openrouter/free` — TK5 ports `3505`/`8038`/`3270`, Assignment time budget, or Telegram token).
 2. Choose your **Mainframe Audit Sub-Mode**:
 
 ```text
@@ -334,6 +341,7 @@ inspectra telegram # Start remote Telegram bot (/audit, /assignment, /history, /
   ❯ 🖥️ Codebase Audit          - Scan a code repository via TK5 pipeline
     📋 Assignment Audit        - Evaluate a PDF/DOCX student submission
     🗄️ Database / VSAM History - View, query & export historical execution audits
+    🌉 3270 TSO Panel Bridge   - Operate Inspectra from live MVS 3270 TSO
 ```
 
 #### Option A: Running a Codebase Audit
@@ -365,6 +373,23 @@ inspectra telegram # Start remote Telegram bot (/audit, /assignment, /history, /
    - **`Deep Inspection`**: Drill down into an audit to view full pipeline steps, JCL condition codes (`RC=0000`), tech stacks, and grading.
    - **`Export History`**: Export records to JSON, physical fixed-width VSAM `.dat`, or CSV.
 
+#### Option D: Operating from the Live 3270 TSO Panel (`INSPANEL` + `inspectra bridge`)
+1. Start Hercules TK5 (`mvs.bat`).
+2. Start the PC Bridge daemon (pass `--install-panel` the first time to upload `HERC01.EXEC(INSPANEL)` and seed `HERC01.INSP.OUT`):
+   ```bash
+   inspectra bridge --install-panel
+   ```
+3. Connect any TN3270 client (e.g. CryptoTerm, x3270, Vista) to **`127.0.0.1:3270`**, log onto TSO (`HERC01` / `CUL8TR`), open ISPF Option **`6`** *(or `READY`)*, and run:
+   ```text
+   RX 'HERC01.EXEC(INSPANEL)'
+   ```
+4. Inside the ISPF-style panel, use **Tab** to fill fields and choose an option:
+   - **`1 CODEBASE`**: Enter local PC repo path in `TARGET PATH (1)/(2)` *(55 chars per line = 110 chars total)* + optional subfolder in `SCOPE/PROBLEM 1/2`.
+   - **`2 ASSIGNMENT`**: Enter `.pdf`/`.docx` path *(auto-resolves omitted `.pdf`/`.docx` extension)* + optional problem statement in `SCOPE/PROBLEM 1/2`.
+   - **`3 HISTORY`**: Leave `VSAM KEY` blank for the latest 25 runs, or enter a specific VSAM key for full detail + 160-byte KSDS dump.
+   - **`4 STATUS`**: Ping bridge PID, TK5 ports, model config, and VSAM count.
+   - **`5 VIEW LAST`** *(or `PF5`)*: Re-open `HERC01.INSP.OUT` in BREXX `FMTLIST` (`PF7`/`PF8` scroll, `PF3` back, `PF12` clear, `PF1` help).
+
 ---
 
 ## 🧪 Built-In Test Repository (`demo-student-repo`)
@@ -395,8 +420,8 @@ demo-student-repo/
 | Port | Service | Protocol | Function |
 | :---: | :---: | :---: | :--- |
 | **`3505`** | **Card Reader** | TCP Socket | Raw JCL submission directly into the JES2 reader queue |
-| **`8038`** | **HTTP Console** | HTTP GET/POST | Syslog querying, condition code monitoring (`$HASP395`), and job output retrieval |
-| **`3270`** | **TN3270 Terminal** | Telnet | Interactive operator console and TSO/E terminal |
+| **`8038`** | **HTTP Console** | Raw Socket HTTP GET/POST | Tolerant Hercules HTTP parser (`net.Socket`, Node v20+ & Bun compatible) for syslog job polling, operator commands & `INSPREQ` WTO frames |
+| **`3270`** | **TN3270 Terminal** | Telnet | Interactive TSO/E ISPF-style `INSPANEL` (`BREXX` FSS) & operator console |
 
 ---
 
@@ -426,8 +451,9 @@ mainframe_code_analyzer/
 │   │   │   ├── vsam-jcl.ts       # IDCAMS & upload JCL templates
 │   │   │   ├── vsam-serializer.ts# 160-byte fixed-width record serializer
 │   │   │   └── vsam-storage.ts   # Dual-storage manager & Hercules TK5 sync driver
+│   │   ├── bridge.ts             # 🌉 3270 TSO Panel Bridge (WTO listener, EBCDIC decoder, IEBGENER uploader)
 │   │   ├── flat-file-writer.ts   # 80-byte card serializer/deserializer
-│   │   ├── hercules-client.ts    # TCP port 3505 & HTTP port 8038 driver (abort-safe)
+│   │   ├── hercules-client.ts    # TCP port 3505 & raw-socket HTTP port 8038 driver (Node + Bun safe)
 │   │   ├── jcl-templates.ts      # Dynamic MVS JCL generator (SORT, COBOL, REXX, Integrity)
 │   │   ├── orcharstrator.ts      # Mainframe audit orchestrator & sub-mode router
 │   │   ├── partitioner.ts        # AI-powered scope & partition selector
@@ -438,8 +464,9 @@ mainframe_code_analyzer/
 │   ├── AUDCOBOL.cbl              # COBOL 74/85 two-file match-merge program
 │   ├── AUDRXXX.rexx              # TSO/E REXX deduplicator & primary key sorter
 │   ├── AUDCOUNT.rexx             # REXX record count integrity comparator
+│   ├── INSPANEL.rexx             # Full-screen 3270 TSO Panel using BREXX FSSAPI + FMTLIST
 │   ├── TECHREF.txt               # 80-byte reference table of authorized tech
-│   └── INSTALL_TK5.jcl           # MVS library allocation & compilation JCL
+│   └── INSTALL_TK5.jcl           # MVS library allocation, INSPANEL install & COBOL compile JCL
 ├── Documentation/                # Verified system manuals & technical guides
 │   ├── assignment_mode_plan.md   # Architectural specification for Assignment Mode
 │   ├── HERCULES_PORTS_GUIDE.md   # Port layout & verification notes

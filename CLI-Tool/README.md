@@ -44,6 +44,7 @@
 - [📁 Project Structure](#-project-structure)
 - [🗄️ VSAM Record Architecture](#️-vsam-record-architecture)
 - [🛠️ Tech Stack](#️-tech-stack)
+- [🌉 3270 TSO Panel Mode](#3270-tso-panel-mode-inspanel--bridge)
 - [🤝 Contributing](#-contributing)
 
 ---
@@ -152,15 +153,16 @@ bun run index.ts wakeup
   │  🖥️ Mainframe Mode                                            │
   │     ├── 📁 Codebase Audit   (AST + AI + TK5 MVS Batch)        │
   │     ├── 📋 Assignment Audit (PDF/DOCX/OCR + AI + TK5 MVS)     │
-  │     └── 🗄️ Database / VSAM  (160-byte KSDS + TK5 Storage Sync)│
+  │     ├── 🗄️ Database / VSAM  (160-byte KSDS + TK5 Storage Sync)│
+  │     └── 🌉 3270 Panel Bridge(MVS WTO <-> EBCDIC <-> INSP.OUT) │
   │  🔍 Ask Mode                 (Read-only Code Q&A)             │
   │  📊 Stats Mode               (OpenRouter Usage & Analytics)   │
   └───────────────────────────────────────────────────────────────┘
                │
   ┌────────────▼───────────────┐
-  │  OpenRouter / AI SDK       │  ← LLMs & AI Vision OCR
+  │  OpenRouter / AI SDK       │  ← LLMs & AI Vision OCR (default: openrouter/free)
   ├────────────────────────────┤
-  │  Hercules TK5 (Port 3505)  │  ← MVS 3.8j Batch Pipeline
+  │  Hercules TK5 (3505/8038)  │  ← MVS 3.8j Batch + TSO 3270 Bridge
   └────────────────────────────┘
 ```
 
@@ -181,11 +183,11 @@ bun run index.ts wakeup
 ### Option 1: Production Install via npm (Recommended)
 
 ```bash
-npm install -g inspectra
+npm install -g inspectra-mainframe
 inspectra
 ```
 
-On first launch, the **First-Time Setup Wizard** will prompt you cleanly for your OpenRouter API key, Hercules MVS TK5 host/ports (`3505`, `8038`, `3270`), Assignment Mode timeout budget, and optional Telegram credentials, saving them persistently to `~/.inspectra/config.json`.
+On first launch, the **First-Time Setup Wizard** will prompt you cleanly for your OpenRouter API key (`defaultModel` defaults to `openrouter/free`), Hercules MVS TK5 host/ports (`3505`, `8038`, `3270`), Assignment Mode timeout budget, and optional Telegram credentials, saving them persistently to `~/.inspectra/config.json`.
 
 ### Option 2: From Source (Bun / Dev)
 
@@ -218,6 +220,7 @@ You can edit your API keys, models, Hercules TK5 connection ports, Assignment ti
 
 ```bash
 inspectra          # Launches startup experience & First-Time Setup
+inspectra bridge   # Starts 3270 TSO Panel Bridge (--install-panel deploys INSPANEL)
 inspectra settings # Opens API Keys & MVS TK5 Connection Manager
 inspectra setup    # Re-runs First-Time Setup Wizard
 inspectra telegram # Starts Telegram bot remote control
@@ -247,6 +250,14 @@ When selecting **Mainframe**, choose between:
    - **Filter & Query Records**: Search runs by Execution Type, Status, Student Z_ID, or Keyword.
    - **Deep Record Inspection**: Multi-card dashboard rendering Execution Overview, Pipeline Telemetry, Detailed Metrics, and Physical 160-byte VSAM record layout with offset breakdown.
    - **Export History**: Export records to JSON, fixed-width VSAM `.dat`, or CSV.
+4. **`🌉 3270 TSO Panel Bridge`**: Runs the real-time MVS WTO listener & output uploader so Inspectra can be driven natively from a live 3270 TSO terminal (`RX 'HERC01.EXEC(INSPANEL)'`).
+
+#### 3270 TSO Panel Mode (`INSPANEL` + Bridge)
+Run `inspectra bridge` (pass `--install-panel` on first setup to catalog `HERC01.EXEC(INSPANEL)` and `HERC01.INSP.OUT` on TK5), connect any TN3270 client (`127.0.0.1:3270`) as `HERC01`, and execute `RX 'HERC01.EXEC(INSPANEL)'` in ISPF Option `6` (or `READY`):
+- **`1 CODEBASE`**: Audits local repository path (`TARGET PATH (1)/(2)`) + optional subfolder (`SCOPE/PROBLEM 1/2`).
+- **`2 ASSIGNMENT`**: Audits `.pdf`/`.docx` file (auto-resolves omitted extension) + optional problem statement.
+- **`3 HISTORY`**: Queries VSAM ledger (`VSAM KEY` optional for single 160-byte record detail).
+- **`4 STATUS`** / **`5 VIEW LAST`** (`PF5`): Pings live bridge status or opens `HERC01.INSP.OUT` in BREXX `FMTLIST`.
 
 #### 🔍 Ask Mode
 ```
@@ -321,8 +332,9 @@ CLI-Tool/
     │   │   ├── vsam-jcl.ts     # IDCAMS & upload JCL templates
     │   │   ├── vsam-serializer.ts # 160-byte fixed-width record serializer
     │   │   └── vsam-storage.ts # Storage manager & Hercules TK5 sync driver
+    │   ├── bridge.ts           # 3270 TSO Panel Bridge (WTO listener, EBCDIC hex decoder, INSPANEL installer)
     │   ├── flat-file-writer.ts # 80-byte card serializer (RECFM=FB)
-    │   ├── hercules-client.ts  # Hercules TCP 3505 & HTTP 8038 driver
+    │   ├── hercules-client.ts  # Hercules TCP 3505 & raw-socket HTTP 8038 driver (Node + Bun safe)
     │   ├── jcl-templates.ts    # JCL generator (SORT, COBOL, REXX, Integrity)
     │   ├── orcharstrator.ts    # Mainframe audit orchestrator & sub-mode router
     │   ├── partitioner.ts      # AI-powered audit scope partitioner
