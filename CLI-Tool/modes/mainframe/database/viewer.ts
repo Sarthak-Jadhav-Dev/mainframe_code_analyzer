@@ -15,7 +15,9 @@ import {
     queryRecords,
     getRecordById,
     deleteRecord,
+    fetchLiveVsamClusterRecords,
 } from "./vsam-storage.ts";
+import { defaultMainframeConfig } from "../types.ts";
 import { ICONS } from "../../../terminal_ui/icons.ts";
 import { VSAM_CLUSTER_NAME } from "./vsam-jcl.ts";
 
@@ -121,6 +123,10 @@ export async function runDatabaseViewerMode(): Promise<void> {
                     label: `${ICONS.folder} Export History (JSON / TXT / CSV)`,
                 },
                 {
+                    value: "verify_tk5",
+                    label: `${ICONS.stats} Verify Live TK5 VSAM Cluster (LISTCAT + PRINT)`,
+                },
+                {
                     value: "exit",
                     label: `${ICONS.exit} Return to Mainframe Mode Menu`,
                 },
@@ -137,6 +143,8 @@ export async function runDatabaseViewerMode(): Promise<void> {
             await filterRecordsFlow();
         } else if (action === "export") {
             await exportRecordsFlow(records);
+        } else if (action === "verify_tk5") {
+            await verifyLiveVsamFlow();
         }
     }
 }
@@ -423,5 +431,34 @@ async function exportRecordsFlow(records: MainframeExecutionRecord[]): Promise<v
 
     fs.writeFileSync(outPath, content, "utf-8");
     console.log(GREEN(`\n  ${ICONS.check} Exported ${records.length} records to: ${outPath}\n`));
+    await text({ message: "Press Enter to return..." });
+}
+
+// ─── Verify Live TK5 VSAM Cluster ─────────────────────────────────────────────
+
+async function verifyLiveVsamFlow(): Promise<void> {
+    const s = spinner();
+    s.start(`Submitting IDCAMS LISTCAT + PRINT for ${VSAM_CLUSTER_NAME} on TK5...`);
+    try {
+        const res = await fetchLiveVsamClusterRecords(defaultMainframeConfig());
+        if (!res.success) {
+            s.stop(RED(`${ICONS.error} Live VSAM verification failed`));
+            console.log(RED(`\n  ${res.error || "Unknown error"}\n`));
+            if (res.sysout) {
+                const idx = res.sysout.indexOf("IDCAMS  SYSTEM SERVICES");
+                if (idx >= 0) {
+                    console.log(DIM(res.sysout.slice(idx, idx + 1500)));
+                }
+            }
+        } else {
+            s.stop(GREEN(`${ICONS.check} Live TK5 VSAM Cluster Verified (REC-TOTAL: ${res.recTotal})`));
+            const idx = res.sysout.indexOf("IDCAMS  SYSTEM SERVICES");
+            const excerpt = idx >= 0 ? res.sysout.slice(idx, idx + 3000) : res.sysout.slice(-2500);
+            console.log("\n" + colorizeReport(excerpt) + "\n");
+        }
+    } catch (err) {
+        s.stop(RED(`${ICONS.error} Error querying TK5 VSAM cluster`));
+        console.log(RED(`\n  ${err instanceof Error ? err.message : String(err)}\n`));
+    }
     await text({ message: "Press Enter to return..." });
 }

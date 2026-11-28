@@ -20,14 +20,21 @@ import {
     generateVsamKey,
     VSAM_RECORD_LENGTH,
 } from "./vsam-serializer.ts";
-import { VSAM_DATASET_NAME } from "./vsam-jcl.ts";
-import { buildUploadJcl } from "../jcl-templates.ts";
+import {
+    VSAM_CLUSTER_NAME,
+    VSAM_DATASET_NAME,
+    VSAM_STAGE_DATASET_NAME,
+    VSAM_DEFAULT_VOLUME,
+    buildFullVsamSyncJcl,
+    buildVsamVerifyJcl,
+} from "./vsam-jcl.ts";
 import {
     submitJcl,
     pollJobUntilComplete,
     checkHerculesConnectivity,
+    getJobSysout,
 } from "../hercules-client.ts";
-import { defaultMainframeConfig } from "../types.ts";
+import { defaultMainframeConfig, type MainframeConfig } from "../types.ts";
 import { getDataDir } from "../../../config/settings.ts";
 
 function getStorePaths() {
@@ -135,20 +142,35 @@ export async function saveExecutionRecord(
             const config = defaultMainframeConfig();
             const conn = await checkHerculesConnectivity(config);
             if (conn.online) {
-                // Upload physical 160-byte VSAM records to HERC01.AUDIT.HIST.DATA on WORK01
-                const randSuffix = Math.floor(Math.random() * 9000 + 1000).toString();
-                const uploadJobName = `AUVU${randSuffix.slice(0, 4)}`;
-                const uploadContent = records.map((r) => r.vsamRecord).join("\n");
-                const dsn = `${config.datasetPrefix || "HERC01"}.AUDIT.HIST.DATA`;
-                const uploadJcl = buildUploadJcl(uploadJobName, dsn, uploadContent, 160, config.user, config.password);
-                await submitJcl(uploadJcl, config);
-                const syncConfig = { ...config, pollMaxAttempts: Math.min(config.pollMaxAttempts, 6) };
-                const uploadRes = await pollJobUntilComplete(uploadJobName, syncConfig, undefined, AbortSignal.timeout(12000));
+                // VSAM KSDS REPRO requires ascending primary key order
+                const sortedRecords = [...records].sort((a, b) => a.id.localeCompare(b.id));
+                const vsamLines = sortedRecords.map((r) => r.vsamRecord || serializeToVsamRecord(r));
 
-                if (uploadRes.success) {
+                const prefix = config.datasetPrefix || "HERC01";
+                const clusterName = prefix === "HERC01" ? VSAM_CLUSTER_NAME : `${prefix}.AUDIT.HIST.KSDS`;
+                const dataDsn = prefix === "HERC01" ? VSAM_DATASET_NAME : `${prefix}.AUDIT.HIST.DATA`;
+                const stageDsn = prefix === "HERC01" ? VSAM_STAGE_DATASET_NAME : `${prefix}.AUDIT.HIST.STAGE`;
+
+                const randSuffix = Math.floor(Math.random() * 9000 + 1000).toString();
+                const syncJobName = `AUVS${randSuffix.slice(0, 4)}`;
+                const vsamJcl = buildFullVsamSyncJcl(
+                    syncJobName,
+                    vsamLines,
+                    clusterName,
+                    stageDsn,
+                    dataDsn,
+                    VSAM_DEFAULT_VOLUME,
+                    config.user,
+                    config.password,
+                );
+                await submitJcl(vsamJcl, config);
+                const syncConfig = { ...config, pollMaxAttempts: Math.min(config.pollMaxAttempts, 15) };
+                const syncRes = await pollJobUntilComplete(syncJobName, syncConfig, undefined, AbortSignal.timeout(30000));
+
+                if (syncRes.success) {
                     herculesSynced = true;
                 } else {
-                    error = uploadRes.error || `Upload failed with RC=${uploadRes.returnCode}`;
+                    error = syncRes.error || `VSAM sync failed with RC=${syncRes.returnCode}`;
                 }
             }
         } catch (err) {
@@ -157,6 +179,44 @@ export async function saveExecutionRecord(
     }
 
     return { record: fullRecord, herculesSynced, error };
+}
+
+/**
+ * Run IDCAMS LISTCAT + PRINT against the live VSAM KSDS cluster on Hercules TK5.
+ */
+export async function fetchLiveVsamClusterRecords(
+    config: MainframeConfig = defaultMainframeConfig(),
+): Promise<{ success: boolean; recTotal: number; sysout: string; error?: string }> {
+    const conn = await checkHerculesConnectivity(config);
+    if (!conn.online) {
+        return {
+            success: false,
+            recTotal: 0,
+            sysout: "",
+            error: "Hercules TK5 is offline",
+        };
+    }
+
+    const prefix = config.datasetPrefix || "HERC01";
+    const clusterName = prefix === "HERC01" ? VSAM_CLUSTER_NAME : `${prefix}.AUDIT.HIST.KSDS`;
+    const randSuffix = Math.floor(Math.random() * 9000 + 1000).toString();
+    const jobName = `AUVL${randSuffix.slice(0, 4)}`;
+
+    const jcl = buildVsamVerifyJcl(jobName, clusterName, config.user, config.password);
+    await submitJcl(jcl, config);
+    const pollCfg = { ...config, pollMaxAttempts: Math.min(config.pollMaxAttempts, 12) };
+    const res = await pollJobUntilComplete(jobName, pollCfg, undefined, AbortSignal.timeout(25000));
+    const sysout = await getJobSysout(jobName, config);
+
+    const recMatch = sysout.match(/REC-TOTAL-+\s*(\d+)/);
+    const recTotal = recMatch?.[1] ? parseInt(recMatch[1], 10) : 0;
+
+    return {
+        success: res.success,
+        recTotal,
+        sysout,
+        error: res.error,
+    };
 }
 
 /** Query records with filters */
