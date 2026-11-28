@@ -62,24 +62,133 @@ export function submitJcl(
     });
 }
 
-// ─── HTTP Console Polling ─────────────────────────────────────────────────────
+// ─── HTTP Console Polling (Tolerant Raw TCP Socket for Node + Bun) ────────────
 
-const SYSLOG_URL = (cfg: MainframeConfig) =>
-    `http://${cfg.host}:${cfg.httpPort}/cgi-bin/tasks/syslog`;
+/**
+ * Hercules TK5's built-in web server (port 8038) omits the standard
+ * `HTTP/1.x 200 OK` status line and starts responses with `\nDate: ...`.
+ * Node.js v22 `fetch()` (undici) rejects that with HPE_INVALID_HEADER_TOKEN.
+ * Using a raw `net.Socket` HTTP client works identically on both Node and Bun.
+ */
+function httpHerculesRequest(
+    host: string,
+    port: number,
+    method: "GET" | "POST",
+    reqPath: string,
+    body?: string,
+    timeoutMs = 8000,
+): Promise<{ status: number; text: string }> {
+    return new Promise((resolve, reject) => {
+        const socket = new net.Socket();
+        const chunks: Buffer[] = [];
+        let settled = false;
+
+        const finish = (err?: Error) => {
+            if (settled) return;
+            settled = true;
+            socket.destroy();
+            if (err) {
+                reject(err);
+                return;
+            }
+            const raw = Buffer.concat(chunks).toString("utf-8");
+            // Separate headers and body if CRLFCRLF or LFLF is present
+            let headerPart = "";
+            let bodyPart = raw;
+            const crlfIdx = raw.indexOf("\r\n\r\n");
+            const lfIdx = raw.indexOf("\n\n");
+            if (crlfIdx !== -1 && (lfIdx === -1 || crlfIdx < lfIdx)) {
+                headerPart = raw.slice(0, crlfIdx);
+                bodyPart = raw.slice(crlfIdx + 4);
+            } else if (lfIdx !== -1) {
+                headerPart = raw.slice(0, lfIdx);
+                bodyPart = raw.slice(lfIdx + 2);
+            } else {
+                // TK5 sometimes sends leading \n + headers + \n<html>
+                const htmlIdx = raw.search(/<(?:html|!doctype|pre|h2)/i);
+                if (htmlIdx > 0) {
+                    headerPart = raw.slice(0, htmlIdx);
+                    bodyPart = raw.slice(htmlIdx);
+                }
+            }
+
+            const statusMatch = headerPart.match(/^HTTP\/\d+\.\d+\s+(\d{3})/im);
+            const status = statusMatch ? Number.parseInt(statusMatch[1]!, 10) : 200;
+            resolve({ status, text: bodyPart });
+        };
+
+        socket.setTimeout(timeoutMs);
+
+        socket.connect(port, host, () => {
+            const headers = [
+                `${method} ${reqPath} HTTP/1.0`,
+                `Host: ${host}:${port}`,
+                `Connection: close`,
+            ];
+            if (method === "POST" && body !== undefined) {
+                const bodyBuf = Buffer.from(body, "utf-8");
+                headers.push(`Content-Type: application/x-www-form-urlencoded`);
+                headers.push(`Content-Length: ${bodyBuf.length}`);
+                socket.write(headers.join("\r\n") + "\r\n\r\n");
+                socket.write(bodyBuf);
+            } else {
+                socket.write(headers.join("\r\n") + "\r\n\r\n");
+            }
+        });
+
+        socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+        socket.on("end", () => finish());
+        socket.on("close", () => finish());
+        socket.on("error", (err) => finish(err));
+        socket.on("timeout", () => finish(new Error(`Hercules HTTP timeout after ${timeoutMs}ms`)));
+    });
+}
 
 /**
  * Fetch the current system log from the Hercules HTTP console.
  * The syslog contains JES2 messages for all running and completed jobs.
  */
-async function fetchSyslog(config: MainframeConfig): Promise<string> {
-    const url = SYSLOG_URL(config);
-    const resp = await fetch(url, {
-        signal: AbortSignal.timeout(8000),
-    });
-    if (!resp.ok) {
-        throw new Error(`Syslog request failed: HTTP ${resp.status} from ${url}`);
+export async function fetchSyslog(config: MainframeConfig, maxLines?: number): Promise<string> {
+    const reqPath = "/cgi-bin/tasks/syslog";
+    const resp = maxLines
+        ? await httpHerculesRequest(
+            config.host,
+            config.httpPort,
+            "POST",
+            reqPath,
+            `msgcount=${Math.max(10, Math.min(500, Math.floor(maxLines)))}&norefresh=1`,
+            8000,
+        )
+        : await httpHerculesRequest(
+            config.host,
+            config.httpPort,
+            "GET",
+            reqPath,
+            undefined,
+            8000,
+        );
+    if (resp.status >= 400) {
+        throw new Error(
+            `Syslog request failed: HTTP ${resp.status} from http://${config.host}:${config.httpPort}${reqPath}`,
+        );
     }
-    return resp.text();
+    return resp.text;
+}
+
+/**
+ * Send a Hercules or MVS operator command via the HTTP console (prefix MVS commands with `/`).
+ */
+export async function sendOperatorCommand(config: MainframeConfig, command: string): Promise<string> {
+    const payload = `command=${encodeURIComponent(command)}&send=Send&norefresh=1`;
+    const resp = await httpHerculesRequest(
+        config.host,
+        config.httpPort,
+        "POST",
+        "/cgi-bin/tasks/syslog",
+        payload,
+        8000,
+    );
+    return resp.text;
 }
 
 export interface MvsJobStatus {
@@ -368,10 +477,8 @@ export function checkCardReaderReachable(config: MainframeConfig): Promise<boole
  */
 export async function checkHttpConsoleReachable(config: MainframeConfig): Promise<boolean> {
     try {
-        const resp = await fetch(`http://${config.host}:${config.httpPort}/`, {
-            signal: AbortSignal.timeout(3000),
-        });
-        return resp.ok || resp.status < 500;
+        const resp = await httpHerculesRequest(config.host, config.httpPort, "GET", "/", undefined, 3000);
+        return resp.status < 500;
     } catch {
         return false;
     }

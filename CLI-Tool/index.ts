@@ -89,6 +89,16 @@ program
         await runTelegramMode();
     });
 
+program
+    .command("bridge")
+    .description("Start 3270 TSO Panel Bridge daemon for live MVS TK5 control")
+    .option("--install-panel", "Install/refresh HERC01.EXEC(INSPANEL) on TK5 before starting")
+    .action(async (opts: { installPanel?: boolean }) => {
+        await ensureFirstTimeSetup();
+        const { runBridgeMode } = await import("./modes/mainframe/bridge.ts");
+        await runBridgeMode({ installPanel: Boolean(opts.installPanel), nonInteractive: true });
+    });
+
 try {
     await program.parseAsync(process.argv);
 } catch (err) {

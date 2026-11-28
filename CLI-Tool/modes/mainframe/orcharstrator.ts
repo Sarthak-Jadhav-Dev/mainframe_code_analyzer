@@ -182,7 +182,7 @@ async function runAiJudgmentPass(
  * When Hercules is not running, run a simulated pipeline that
  * accurately models all 4 course requirements and condition codes locally.
  */
-function buildSimulatedReport(scanResult: ScanResult, simulateFailure: boolean = false): string {
+export function buildSimulatedReport(scanResult: ScanResult, simulateFailure: boolean = false): string {
     const techCount: Record<string, { total: number; genuine: number; pseudo: number; unknown: number }> = {};
     const usageCount: Record<string, number> = { GENUINE: 0, PSEUDO: 0, UNKNOWN: 0 };
 
@@ -321,7 +321,7 @@ export interface CodebasePipelineExecutionResult {
     integrityVerified: boolean;
 }
 
-async function runHerculesPipeline(
+export async function runHerculesPipeline(
     scanResult: ScanResult,
     config: MainframeConfig,
     testFailureCase: boolean = false,
@@ -574,6 +574,7 @@ export async function runMainframeMode(): Promise<void> {
             { value: "codebase", label: `${ICONS.mainframe} Codebase Audit - Scan a code repository via TK5 pipeline` },
             { value: "assignment", label: `${ICONS.assignment} Assignment Audit - Evaluate a PDF/DOCX student submission` },
             { value: "database", label: `${ICONS.database} Database / VSAM History - View execution database & VSAM telemetry` },
+            { value: "bridge", label: `🌉 3270 TSO Panel Bridge - Operate Inspectra from live MVS 3270 TSO` },
         ],
     });
 
@@ -589,6 +590,12 @@ export async function runMainframeMode(): Promise<void> {
 
     if (subMode === "database") {
         await runDatabaseViewerMode();
+        return;
+    }
+
+    if (subMode === "bridge") {
+        const { runBridgeMode } = await import("./bridge.ts");
+        await runBridgeMode();
         return;
     }
 
@@ -849,7 +856,7 @@ export async function runMainframeMode(): Promise<void> {
 
 // ─── Save Codebase Execution to VSAM ──────────────────────────────────────────
 
-async function recordCodebaseExecutionToVsam(
+export async function recordCodebaseExecutionToVsam(
     scanResult: ScanResult,
     repoPath: string,
     isFailureTest: boolean,
