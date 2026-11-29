@@ -333,7 +333,14 @@ DO FOREVER
          CALL FSSZERRSM 'Enter TARGET PATH'
          ITERATE
       END
-      IF fullarg = '' THEN fullarg = 'Evaluate coding assignment'
+      IF fullarg = '' THEN DO
+         CALL PROMPT_ASGN_PURPOSE
+         IF purp_ok <> 1 THEN DO
+            lastmsg = 'Assignment audit cancelled (purpose not entered).'
+            ITERATE
+         END
+         fullarg = purp_text
+      END
       CALL SEND_BRIDGE 'ASGN', 'N', fullpath, fullarg, 80
       ITERATE
    END
@@ -389,10 +396,10 @@ DRAW_PANEL:
    CALL FSSTEXT 'TARGET PATH (2) =>', 14, 2, , #GREEN+#PROT
    CALL FSSFIELD 'PATH2', 14, 22, 55, #HI+#YELLOW+#USCORE
 
-   CALL FSSTEXT 'SCOPE/PROBLEM 1 =>', 15, 2, , #GREEN+#PROT
+   CALL FSSTEXT 'PURPOSE/SCOPE 1 =>', 15, 2, , #GREEN+#PROT
    CALL FSSFIELD 'ARG1', 15, 22, 55, #HI+#YELLOW+#USCORE
 
-   CALL FSSTEXT 'SCOPE/PROBLEM 2 =>', 16, 2, , #GREEN+#PROT
+   CALL FSSTEXT 'PURPOSE/SCOPE 2 =>', 16, 2, , #GREEN+#PROT
    CALL FSSFIELD 'ARG2', 16, 22, 55, #HI+#YELLOW+#USCORE
 
    CALL FSSTEXT 'VSAM KEY        =>', 17, 2, , #GREEN+#PROT
@@ -519,6 +526,84 @@ SHOW_HELP:
    CALL FSSTEXT m, 20, 2, , #YELLOW+#PROT
    CALL FSSREFRESH()
    lastmsg = 'Help viewed.'
+RETURN
+
+PROMPT_ASGN_PURPOSE:
+   purp_ok = 0
+   purp_text = ''
+   ap1 = ''
+   ap2 = ''
+   ap3 = ''
+   ap4 = ''
+   apmsg = 'Describe the assignment requirements / purpose (min 10 chars).'
+
+   DO FOREVER
+      ADDRESS FSS
+      CALL FSSINIT
+      "RESET"
+
+      CALL FSSTITLE 'INSPECTRA - ASSIGNMENT PURPOSE (OPTION 2)', #WHITE+#PROT
+
+      m = 'TARGET FILE: 'LEFT(fullpath, 62)
+      CALL FSSTEXT m, 3, 2, , #TURQ+#PROT
+      CALL FSSTEXT LEFT(apmsg, 74), 5, 2, , #YELLOW+#PROT
+
+      m = 'Describe what the assignment program should do:'
+      CALL FSSTEXT m, 7, 2, , #WHITE+#PROT
+
+      CALL FSSTEXT 'PURPOSE (1) =>', 9, 2, , #GREEN+#PROT
+      CALL FSSFIELD 'AP1', 9, 18, 60, #HI+#YELLOW+#USCORE
+
+      CALL FSSTEXT 'PURPOSE (2) =>', 10, 2, , #GREEN+#PROT
+      CALL FSSFIELD 'AP2', 10, 18, 60, #HI+#YELLOW+#USCORE
+
+      CALL FSSTEXT 'PURPOSE (3) =>', 11, 2, , #GREEN+#PROT
+      CALL FSSFIELD 'AP3', 11, 18, 60, #HI+#YELLOW+#USCORE
+
+      CALL FSSTEXT 'PURPOSE (4) =>', 12, 2, , #GREEN+#PROT
+      CALL FSSFIELD 'AP4', 12, 18, 60, #HI+#YELLOW+#USCORE
+
+      m = 'TIP: Detailed purpose gives accurate AI match score & grade.'
+      CALL FSSTEXT m, 15, 2, , #BLUE+#PROT
+      m = 'ENTER=Submit Assignment Audit   PF3=Back   PF12=Clear'
+      CALL FSSTEXT m, 22, 2, , #TURQ+#PROT
+
+      CALL FSSFSET 'AP1', ap1
+      CALL FSSFSET 'AP2', ap2
+      CALL FSSFSET 'AP3', ap3
+      CALL FSSFSET 'AP4', ap4
+      CALL FSSCURSOR 'AP1'
+
+      ADDRESS FSS
+      ak = FSSREFRESH()
+      ap1 = STRIP(FSSFGET('AP1'), 'T')
+      ap2 = STRIP(FSSFGET('AP2'), 'T')
+      ap3 = STRIP(FSSFGET('AP3'), 'T')
+      ap4 = STRIP(FSSFGET('AP4'), 'T')
+
+      IF ak = #PFK03 THEN RETURN
+      IF ak = #PFK15 THEN RETURN
+      IF ak = #PFK12 THEN DO
+         ap1 = ''
+         ap2 = ''
+         ap3 = ''
+         ap4 = ''
+         apmsg = 'Purpose fields cleared.'
+         ITERATE
+      END
+      IF ak <> #ENTER THEN ITERATE
+
+      combined = STRIP(ap1' 'ap2' 'ap3' 'ap4)
+      IF LENGTH(combined) < 10 THEN DO
+         apmsg = 'ERROR: Enter at least 10 chars describing the assignment.'
+         CALL FSSZERRSM 'Min 10 chars'
+         ITERATE
+      END
+
+      purp_text = combined
+      purp_ok = 1
+      RETURN
+   END
 RETURN`;
 
 function getInspanelSource(): string {

@@ -756,27 +756,8 @@ export async function runMainframeMode(): Promise<void> {
     success(`Flat file ready: ${lineCount} records`);
     info(`Local path: ${flatFilePath}`);
 
-    // ── Requirement 4 Test Mode Selection ──────────────────────────────
-    const req4Choice = await select({
-        message: "Requirement 4 Data Integrity Test Mode:",
-        options: [
-            {
-                value: "success",
-                label: "Normal Verification (Success Case — Verify counts match & keep dataset)",
-            },
-            {
-                value: "failure",
-                label: "Simulate Failure Case (Test Requirement 4 COND error logic & output discard)",
-            },
-        ],
-    });
-
-    if (isCancel(req4Choice)) {
-        info("Cancelled.");
-        return;
-    }
-
-    const isFailureTest = req4Choice === "failure";
+    // Requirement 4 defaults to normal verification (success case)
+    const isFailureTest = false;
 
     let pipelineResult: CodebasePipelineExecutionResult;
     if (!herculesAvailable) {
