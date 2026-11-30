@@ -100,7 +100,7 @@ function info(msg: string) {
  * exceeding context limits. Each file's detected technologies and
  * a snippet of import lines are provided.
  */
-async function runAiJudgmentPass(
+export async function runAiJudgmentPass(
     scanResult: ScanResult,
     onProgress: (done: number, total: number) => void,
 ): Promise<Map<string, UsageType>> {

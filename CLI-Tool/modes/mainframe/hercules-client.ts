@@ -36,6 +36,18 @@ export function submitJcl(
 ): Promise<void> {
     return new Promise((resolve, reject) => {
         const client = new net.Socket();
+        let settled = false;
+        let forceCloseTimer: ReturnType<typeof setTimeout> | undefined;
+
+        const finish = (err?: Error) => {
+            if (settled) return;
+            settled = true;
+            if (forceCloseTimer) clearTimeout(forceCloseTimer);
+            if (!client.destroyed) client.destroy();
+            if (err) reject(err);
+            else resolve();
+        };
+
         client.setTimeout(15000);
 
         client.connect(config.cardReaderPort, config.host, () => {
@@ -44,20 +56,20 @@ export function submitJcl(
             const payload = (trimmed.endsWith("/*") ? trimmed : trimmed + "\n/*") + "\n";
             client.write(payload, "ascii", () => {
                 client.end();
+                forceCloseTimer = setTimeout(() => finish(), 400);
             });
         });
 
         client.on("error", (err) => {
-            reject(new Error(`Card reader connection failed (${config.host}:${config.cardReaderPort}): ${err.message}`));
+            finish(new Error(`Card reader connection failed (${config.host}:${config.cardReaderPort}): ${err.message}`));
         });
 
         client.on("timeout", () => {
-            client.destroy();
-            reject(new Error(`Card reader connection timed out after 15s`));
+            finish(new Error(`Card reader connection timed out after 15s`));
         });
 
         client.on("close", () => {
-            resolve();
+            finish();
         });
     });
 }

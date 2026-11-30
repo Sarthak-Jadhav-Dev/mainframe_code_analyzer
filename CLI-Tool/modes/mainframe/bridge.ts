@@ -20,12 +20,14 @@ import {
     checkHerculesConnectivity,
     fetchSyslog,
     pollJobUntilComplete,
+    sendOperatorCommand,
     submitJcl,
 } from "./hercules-client.ts";
 import { scanRepository } from "./scanner.ts";
 import {
     buildSimulatedReport,
     recordCodebaseExecutionToVsam,
+    runAiJudgmentPass,
     runHerculesPipeline,
 } from "./orcharstrator.ts";
 import { executeAssignmentAuditPipeline } from "./assignment/orchestrator.ts";
@@ -333,14 +335,7 @@ DO FOREVER
          CALL FSSZERRSM 'Enter TARGET PATH'
          ITERATE
       END
-      IF fullarg = '' THEN DO
-         CALL PROMPT_ASGN_PURPOSE
-         IF purp_ok <> 1 THEN DO
-            lastmsg = 'Assignment audit cancelled (purpose not entered).'
-            ITERATE
-         END
-         fullarg = purp_text
-      END
+      IF fullarg = '' THEN fullarg = 'Evaluate coding assignment'
       CALL SEND_BRIDGE 'ASGN', 'N', fullpath, fullarg, 80
       ITERATE
    END
@@ -396,10 +391,10 @@ DRAW_PANEL:
    CALL FSSTEXT 'TARGET PATH (2) =>', 14, 2, , #GREEN+#PROT
    CALL FSSFIELD 'PATH2', 14, 22, 55, #HI+#YELLOW+#USCORE
 
-   CALL FSSTEXT 'PURPOSE/SCOPE 1 =>', 15, 2, , #GREEN+#PROT
+   CALL FSSTEXT 'SCOPE/PROBLEM 1 =>', 15, 2, , #GREEN+#PROT
    CALL FSSFIELD 'ARG1', 15, 22, 55, #HI+#YELLOW+#USCORE
 
-   CALL FSSTEXT 'PURPOSE/SCOPE 2 =>', 16, 2, , #GREEN+#PROT
+   CALL FSSTEXT 'SCOPE/PROBLEM 2 =>', 16, 2, , #GREEN+#PROT
    CALL FSSFIELD 'ARG2', 16, 22, 55, #HI+#YELLOW+#USCORE
 
    CALL FSSTEXT 'VSAM KEY        =>', 17, 2, , #GREEN+#PROT
@@ -526,84 +521,6 @@ SHOW_HELP:
    CALL FSSTEXT m, 20, 2, , #YELLOW+#PROT
    CALL FSSREFRESH()
    lastmsg = 'Help viewed.'
-RETURN
-
-PROMPT_ASGN_PURPOSE:
-   purp_ok = 0
-   purp_text = ''
-   ap1 = ''
-   ap2 = ''
-   ap3 = ''
-   ap4 = ''
-   apmsg = 'Describe the assignment requirements / purpose (min 10 chars).'
-
-   DO FOREVER
-      ADDRESS FSS
-      CALL FSSINIT
-      "RESET"
-
-      CALL FSSTITLE 'INSPECTRA - ASSIGNMENT PURPOSE (OPTION 2)', #WHITE+#PROT
-
-      m = 'TARGET FILE: 'LEFT(fullpath, 62)
-      CALL FSSTEXT m, 3, 2, , #TURQ+#PROT
-      CALL FSSTEXT LEFT(apmsg, 74), 5, 2, , #YELLOW+#PROT
-
-      m = 'Describe what the assignment program should do:'
-      CALL FSSTEXT m, 7, 2, , #WHITE+#PROT
-
-      CALL FSSTEXT 'PURPOSE (1) =>', 9, 2, , #GREEN+#PROT
-      CALL FSSFIELD 'AP1', 9, 18, 60, #HI+#YELLOW+#USCORE
-
-      CALL FSSTEXT 'PURPOSE (2) =>', 10, 2, , #GREEN+#PROT
-      CALL FSSFIELD 'AP2', 10, 18, 60, #HI+#YELLOW+#USCORE
-
-      CALL FSSTEXT 'PURPOSE (3) =>', 11, 2, , #GREEN+#PROT
-      CALL FSSFIELD 'AP3', 11, 18, 60, #HI+#YELLOW+#USCORE
-
-      CALL FSSTEXT 'PURPOSE (4) =>', 12, 2, , #GREEN+#PROT
-      CALL FSSFIELD 'AP4', 12, 18, 60, #HI+#YELLOW+#USCORE
-
-      m = 'TIP: Detailed purpose gives accurate AI match score & grade.'
-      CALL FSSTEXT m, 15, 2, , #BLUE+#PROT
-      m = 'ENTER=Submit Assignment Audit   PF3=Back   PF12=Clear'
-      CALL FSSTEXT m, 22, 2, , #TURQ+#PROT
-
-      CALL FSSFSET 'AP1', ap1
-      CALL FSSFSET 'AP2', ap2
-      CALL FSSFSET 'AP3', ap3
-      CALL FSSFSET 'AP4', ap4
-      CALL FSSCURSOR 'AP1'
-
-      ADDRESS FSS
-      ak = FSSREFRESH()
-      ap1 = STRIP(FSSFGET('AP1'), 'T')
-      ap2 = STRIP(FSSFGET('AP2'), 'T')
-      ap3 = STRIP(FSSFGET('AP3'), 'T')
-      ap4 = STRIP(FSSFGET('AP4'), 'T')
-
-      IF ak = #PFK03 THEN RETURN
-      IF ak = #PFK15 THEN RETURN
-      IF ak = #PFK12 THEN DO
-         ap1 = ''
-         ap2 = ''
-         ap3 = ''
-         ap4 = ''
-         apmsg = 'Purpose fields cleared.'
-         ITERATE
-      END
-      IF ak <> #ENTER THEN ITERATE
-
-      combined = STRIP(ap1' 'ap2' 'ap3' 'ap4)
-      IF LENGTH(combined) < 10 THEN DO
-         apmsg = 'ERROR: Enter at least 10 chars describing the assignment.'
-         CALL FSSZERRSM 'Min 10 chars'
-         ITERATE
-      END
-
-      purp_text = combined
-      purp_ok = 1
-      RETURN
-   END
 RETURN`;
 
 function getInspanelSource(): string {
@@ -739,11 +656,31 @@ export async function uploadBridgeOutput(
     ].join("\n") + "\n";
 
     await submitJcl(jcl, config);
-    const res = await pollJobUntilComplete(jobName, {
+    let res = await pollJobUntilComplete(jobName, {
         ...config,
         pollIntervalMs: 1000,
-        pollMaxAttempts: Math.max(15, config.pollMaxAttempts),
+        pollMaxAttempts: 10,
     });
+
+    // If Hercules card reader 000C was stuck (HHC01038E), reset 000C and retry once
+    if (!res.success && res.error?.includes("did not complete")) {
+        try {
+            const log = await fetchSyslog(config);
+            if (log.includes("HHC01038E") || !log.toUpperCase().includes(jobName)) {
+                await sendOperatorCommand(config, "devinit 000c");
+                await new Promise((r) => setTimeout(r, 1000));
+                await submitJcl(jcl, config);
+                res = await pollJobUntilComplete(jobName, {
+                    ...config,
+                    pollIntervalMs: 1000,
+                    pollMaxAttempts: Math.max(15, config.pollMaxAttempts),
+                });
+            }
+        } catch {
+            // Fall through with original failure
+        }
+    }
+
     return {
         success: res.success,
         jobName,
@@ -785,10 +722,38 @@ async function handleCodebaseRequest(
 
     const isFailureTest = req.extra.toUpperCase().startsWith("Y");
     const subScope = req.secondArg.trim();
-    const targetSubpaths = subScope ? [subScope] : undefined;
-    console.log(CYAN(`  [${req.reqId}] Scanning ${repoPath}${subScope ? ` (scope: ${subScope})` : ""}…`));
+    let targetSubpaths: string[] | undefined;
+    let effectiveScopeLabel: string | undefined;
 
-    const scanResult = await scanRepository(repoPath, undefined, targetSubpaths, subScope || undefined);
+    if (subScope) {
+        const candidates = subScope.split(",").map((s) => s.trim()).filter(Boolean);
+        const validPaths = candidates.filter((c) => fs.existsSync(path.resolve(repoPath, c)));
+        if (validPaths.length > 0) {
+            targetSubpaths = validPaths;
+            effectiveScopeLabel = validPaths.join(", ");
+        } else {
+            console.log(YELLOW(`  ! [${req.reqId}] Scope "${subScope.slice(0, 45)}" is not a subfolder in repo — scanning full repository.`));
+        }
+    }
+
+    console.log(CYAN(`  [${req.reqId}] Scanning ${repoPath}${effectiveScopeLabel ? ` (scope: ${effectiveScopeLabel})` : ""}…`));
+
+    const scanResult = await scanRepository(repoPath, undefined, targetSubpaths, effectiveScopeLabel);
+
+    if (scanResult.records.length > 0) {
+        try {
+            const judgments = await runAiJudgmentPass(scanResult, () => {});
+            for (const record of scanResult.records) {
+                const judgment = (record.fullPath && judgments.get(record.fullPath)) ||
+                                 judgments.get(record.filePath);
+                if (judgment) {
+                    record.usageType = judgment;
+                }
+            }
+        } catch {
+            // Fall back to static AST heuristics
+        }
+    }
     const conn = await checkHerculesConnectivity(config);
     const useTk5 = conn.online && config.mode !== "simulated";
 
@@ -913,7 +878,19 @@ async function handleAssignmentRequest(
         };
     }
 
-    const problemStatement = req.secondArg.trim() || "Evaluate assignment code quality and completeness";
+    let problemStatement = req.secondArg.trim();
+    if (problemStatement.startsWith("@")) {
+        const promptFile = path.resolve(problemStatement.slice(1).trim().replace(/^['"]|['"]$/g, ""));
+        if (fs.existsSync(promptFile) && fs.statSync(promptFile).isFile()) {
+            problemStatement = fs.readFileSync(promptFile, "utf-8").trim();
+            console.log(DIM(`  [${req.reqId}] Loaded problem statement from ${promptFile} (${problemStatement.length} chars)`));
+        } else {
+            console.log(YELLOW(`  ! [${req.reqId}] Problem file not found: ${promptFile}, using literal text`));
+        }
+    }
+    if (!problemStatement) {
+        problemStatement = "Evaluate assignment code quality and completeness";
+    }
     console.log(CYAN(`  [${req.reqId}] Evaluating assignment ${docPath}…`));
 
     const cfg = getConfig();
